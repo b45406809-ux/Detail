@@ -128,26 +128,37 @@ export default function TrackingScreen() {
   const isCleaner = profile?.role === 'CLEANER';
   const isVisitWash=job?.category==='CAR'&&job?.serviceMode==='VISIT_WASH';
   const rescheduleProposal = job?.rescheduleProposal;
+  // Car-wash visit: the customer drives to the wash, so their own position is the route start.
+  const [customerPosition,setCustomerPosition]=useState<{lat:number;lng:number}|null>(null);
+  useEffect(()=>{
+    if(!isVisitWash||!isCustomer||!['ASSIGNED','EN_ROUTE'].includes(String(job?.status)))return;
+    let active=true;
+    const read=()=>Location.getForegroundPermissionsAsync().then(p=>p.granted?Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}):null)
+      .then(loc=>{if(active&&loc)setCustomerPosition({lat:loc.coords.latitude,lng:loc.coords.longitude});}).catch(()=>{});
+    void read();const timer=setInterval(read,30000);
+    return()=>{active=false;clearInterval(timer);};
+  },[isVisitWash,isCustomer,job?.status]);
+  const routeStart=isVisitWash?(isCustomer?customerPosition:null):(isCustomer?job?.cleanerLocation:profile?.location);
 
   useEffect(()=>{
     let active=true;
-    const originRaw=mapPoint(isCustomer?job?.cleanerLocation:profile?.location),destinationRaw=mapPoint(job?.location);
+    const originRaw=mapPoint(routeStart),destinationRaw=mapPoint(job?.location);
     const origin=originRaw?{lng:originRaw[0],lat:originRaw[1]}:null,destination=destinationRaw?{lng:destinationRaw[0],lat:destinationRaw[1]}:null;
     if((!isCustomer&&!isCleaner)||!origin||!destination||!['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job?.status))){setRouteCoordinates(null);setEtaMinutes(null);setRouteIsRoadBased(false);return()=>{active=false;};}
     getDrivingRoute(origin,destination).then(route=>{if(active){setEtaMinutes(route.durationMinutes);setRouteCoordinates(route.coordinates);setRouteIsRoadBased(true);}}).catch(()=>{
       if(active){setEtaMinutes(Math.max(1,Math.round(haversineDistanceKm(origin,destination)/28*60)));setRouteCoordinates([[origin.lng,origin.lat],[destination.lng,destination.lat]]);setRouteIsRoadBased(false);}
     });
     return()=>{active=false;};
-  },[isCustomer,isCleaner,profile?.location?.lat,profile?.location?.lng,job?.status,job?.cleanerLocation?.lat,job?.cleanerLocation?.lng,job?.location?.lat,job?.location?.lng]);
+  },[isCustomer,isCleaner,routeStart?.lat,routeStart?.lng,job?.status,job?.location?.lat,job?.location?.lng]);
 
   useEffect(() => {
-    const cleaner = isCustomer?job?.cleanerLocation:profile?.location;
+    const cleaner = routeStart;
     const destination = job?.location;
     if ((!isCustomer&&!isCleaner) || !cleaner || !destination || !trackingCameraRef.current) return;
     const northEast: [number, number] = [Math.max(cleaner.lng, destination.lng), Math.max(cleaner.lat, destination.lat)];
     const southWest: [number, number] = [Math.min(cleaner.lng, destination.lng), Math.min(cleaner.lat, destination.lat)];
     trackingCameraRef.current.fitBounds(northEast, southWest, [150, 48, 320, 48], 700);
-  }, [isCustomer,isCleaner,profile?.location?.lat,profile?.location?.lng,job?.cleanerLocation?.lat,job?.cleanerLocation?.lng,job?.location?.lat,job?.location?.lng]);
+  }, [isCustomer,isCleaner,routeStart?.lat,routeStart?.lng,job?.location?.lat,job?.location?.lng]);
 
   useEffect(()=>{
     if(!isCustomer||job?.bookingMode!=='INSTANT'||job.status!=='PENDING')return;
@@ -377,7 +388,7 @@ export default function TrackingScreen() {
   const submitReschedule = async () => {
     setIsSubmitting(true);
     try {
-      await callFunction('rescheduleBooking', { jobId, scheduledDateTime: rescheduleDate.toISOString(), idempotencyKey: `reschedule-${jobId}-${rescheduleDate.toISOString()}` });
+      await callFunction('rescheduleBooking', { jobId, scheduledDateTime: rescheduleDate.toISOString(), idempotencyKey: `reschedule-${jobId}-${rescheduleDate.getTime()}` });
       setShowRescheduleModal(false);
       appAlert('Request sent', `The other participant must accept ${rescheduleDate.toLocaleString()} before the booking time changes.`);
     } catch (error: any) { appAlert('Could not reschedule', error.message || 'Please try again.'); }
@@ -407,7 +418,7 @@ export default function TrackingScreen() {
     setIsSubmitting(true);
     try {
       if(job?.status===JobStatus.EN_ROUTE&&!job.arrivalAt){
-        const location=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced});
+        const location=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
         await callFunction('markBookingArrived',{jobId,idempotencyKey:`arrival-${jobId}`,latitude:location.coords.latitude,longitude:location.coords.longitude});
       }
       else await callFunction(next.status === JobStatus.COMPLETED ? 'completeBooking' : 'transitionBooking', { jobId, newState: next.status, idempotencyKey: `status-${jobId}-${next.status}` });
@@ -649,7 +660,7 @@ export default function TrackingScreen() {
 
           <GlassCard style={{ borderRadius: 999, paddingHorizontal: 18, paddingVertical: 10 }}>
             <Text className="text-[10px] font-display font-black text-ink uppercase tracking-widest">
-              {STATUS_LABELS[job.status] ?? job.status}
+              {isVisitWash&&job.status==='EN_ROUTE'?(job.arrivalAt?'Customer Checked In':'Customer On The Way'):isVisitWash&&job.status==='ASSIGNED'?'Car Wash Booked':STATUS_LABELS[job.status] ?? job.status}
             </Text>
           </GlassCard>
 
@@ -683,7 +694,7 @@ export default function TrackingScreen() {
           </View>
         )}
 
-        {job.location&&['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job.status))&&(isCustomer||isCleaner)&&<TouchableOpacity accessibilityRole="button" onPress={()=>{const target=`${job.location.lat},${job.location.lng}`;Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable',`Open maps and search for ${job.location.address}.`));}} className="flex-row items-center gap-3 rounded-2xl border border-accent/15 bg-white p-4 mb-4"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{isVisitWash?String(job.washSiteName||'Selected car wash'):'Job location'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location.address||'Booking address'}</Text><Text className="font-sans text-xs text-accent mt-1">{isCleaner?'Open driving directions':'View destination'}</Text></View><Navigation size={18} color="#3906D2"/></TouchableOpacity>}
+        {job.location&&['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job.status))&&(isCustomer||isCleaner)&&<TouchableOpacity accessibilityRole="button" onPress={()=>{const target=`${job.location.lat},${job.location.lng}`;Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable',`Open maps and search for ${job.location.address}.`));}} className="flex-row items-center gap-3 rounded-2xl border border-accent/15 bg-white p-4 mb-4"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{isVisitWash?String(job.washSiteName||'Selected car wash'):'Job location'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location.address||'Booking address'}</Text><Text className="font-sans text-xs text-accent mt-1">{isVisitWash?(isCustomer?'Get driving directions to the car wash':'Your car wash location'):isCleaner?'Open driving directions':'View destination'}</Text></View><Navigation size={18} color="#3906D2"/></TouchableOpacity>}
 
         <View className="flex-row items-center gap-4 bg-white/60 rounded-3xl p-4 mb-4 border border-white">
           <View className="relative">
@@ -764,7 +775,7 @@ export default function TrackingScreen() {
                   <View className={`w-6 h-6 rounded-full items-center justify-center ${done ? 'bg-accent' : 'bg-ink/10'}`}>
                     <Text className={`text-[10px] font-black ${done ? 'text-white' : 'text-ink/30'}`}>{i + 1}</Text>
                   </View>
-                  <Text className={`text-[9px] font-bold mt-1 ${done ? 'text-ink' : 'text-ink/30'}`}>{s.label}</Text>
+                  <Text className={`text-[9px] font-bold mt-1 ${done ? 'text-ink' : 'text-ink/30'}`}>{isVisitWash?({'En Route':'On The Way',Arrived:'Checked In',Cleaning:'Washing'} as Record<string,string>)[s.label]??s.label:s.label}</Text>
                 </View>
                 {i < arr.length - 1 && <View className={`flex-1 h-0.5 mx-1 ${done ? 'bg-accent' : 'bg-ink/10'}`} />}
               </React.Fragment>
@@ -870,7 +881,7 @@ export default function TrackingScreen() {
             {isSubmitting ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text className="text-white font-display font-black text-sm uppercase tracking-widest">{job.status===JobStatus.EN_ROUTE?job.arrivalAt?'Start Cleaning':"I've Arrived":CLEANER_NEXT_STATUS[job.status]!.label}</Text>
+              <Text className="text-white font-display font-black text-sm uppercase tracking-widest">{job.status===JobStatus.EN_ROUTE?job.arrivalAt?(isVisitWash?'Start Washing':'Start Cleaning'):(isVisitWash?'Customer Has Arrived':"I've Arrived"):isVisitWash&&job.status===JobStatus.ASSIGNED?'Ready For Customer':CLEANER_NEXT_STATUS[job.status]!.label}</Text>
             )}
           </TouchableOpacity>
         )}

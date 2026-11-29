@@ -114,6 +114,8 @@ export default function CreateBookingScreen() {
   const [address, setAddress] = useState('');
   const [coordinates, setCoordinates] = useState<{ lat: number; lng: number } | null>(null);
   const [carServiceMode, setCarServiceMode] = useState<'MOBILE'|'VISIT_WASH'>('MOBILE');
+  // Car-wash visit: the customer says when they will get there; the wash accepts that time.
+  const [washArrivalMinutes, setWashArrivalMinutes] = useState(30);
   const [washSites, setWashSites] = useState<{id:string;cleanerId:string;name:string;address:string;lat:number;lng:number}[]>([]);
   const [selectedWashSiteId, setSelectedWashSiteId] = useState('');
   const [loadingWashSites, setLoadingWashSites] = useState(false);
@@ -418,6 +420,7 @@ export default function CreateBookingScreen() {
         category,
         serviceMode: category==='CAR'?carServiceMode:'MOBILE',
         washSiteId: selectedWashSite?.id,
+        customerArrivalMinutes: category==='CAR'&&carServiceMode==='VISIT_WASH'?washArrivalMinutes:undefined,
         serviceId,
         bookingMode,
         suppliesRequired,
@@ -630,6 +633,7 @@ export default function CreateBookingScreen() {
                   <View pointerEvents="none" className="absolute top-3 left-3 right-3 rounded-2xl bg-white/95 px-3 py-2"><Text className="font-display font-black text-ink">Tap a car-wash pin to view and select it</Text><Text className="font-sans text-xs text-ink/55 mt-0.5">Tap another area on the map to search nearby.</Text></View>
                 </View>}
                 {selectedWashSiteId&&washSites.find(site=>site.id===selectedWashSiteId)&&<View className="rounded-2xl border border-accent/25 bg-accent/5 p-4 mb-4"><View className="flex-row items-start gap-3"><View className="w-10 h-10 rounded-xl bg-white items-center justify-center"><Car size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-accent">Selected car wash</Text><Text className="font-display font-black text-ink mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.name}</Text><Text className="font-sans text-sm text-ink/60 mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.address}</Text></View><Check size={18} color="#3906D2"/></View></View>}
+                {selectedWashSiteId&&<View className="mb-4"><Text className="font-display font-black text-ink mb-1">When will you get there?</Text><Text className="font-sans text-xs text-ink/50 mb-2">The car wash will be ready for you at this time.</Text><View className="flex-row gap-2">{[15,30,45,60].map(minutes=><TouchableOpacity key={minutes} accessibilityRole="button" accessibilityState={{selected:washArrivalMinutes===minutes}} testID={`wash-arrival-${minutes}`} onPress={()=>setWashArrivalMinutes(minutes)} className={`flex-1 py-3 rounded-xl items-center border-2 ${washArrivalMinutes===minutes?'bg-accent border-accent':'bg-white border-ink/10'}`}><Text className={`text-xs font-black ${washArrivalMinutes===minutes?'text-white':'text-ink/60'}`}>{minutes} min</Text></TouchableOpacity>)}</View></View>}
                 <Text className="font-display font-black text-ink mb-2">Available car washes {washSites.length>0?`(${washSites.length})`:''}</Text>
                 {loadingWashSites?<ActivityIndicator color="#3906D2"/>:washSites.length===0?<Text className="font-sans text-sm text-ink/50 py-3">No published washes found nearby. Search another area or choose a cleaner to come to you.</Text>:washSites.map(site=><TouchableOpacity key={site.id} onPress={()=>{setSelectedWashSiteId(site.id);setShowWashMap(true);}} className={`rounded-2xl border-2 p-4 mb-2 ${selectedWashSiteId===site.id?'border-accent bg-accent/5':'border-ink/10 bg-white'}`}><View className="flex-row items-start gap-3"><View className="w-10 h-10 bg-accent/10 rounded-xl items-center justify-center"><Car size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{site.name}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{site.address}</Text></View>{selectedWashSiteId===site.id&&<Check size={18} color="#3906D2"/>}</View></TouchableOpacity>)}
                 <Text className="font-sans text-xs text-ink/45 mt-2">The selected wash’s published address becomes the booking destination and is shared with its cleaner.</Text>

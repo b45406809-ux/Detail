@@ -69,9 +69,12 @@ export default function CleanerJobDetailScreen() {
     getDocs(q).then((snap) => setAlreadyBid(!snap.empty));
   }, [jobId, user]);
 
+  const customerArrivalMinutes = job?.category === 'CAR' && job?.serviceMode === 'VISIT_WASH' ? Number((job as any)?.customerArrivalMinutes) || 30 : null;
+
   const handleSubmitBid = async () => {
     const price = parseFloat(bidPrice);
-    const eta = parseInt(estimatedArrival, 10);
+    // At a car wash the customer sets when they will arrive; the cleaner accepts that time.
+    const eta = customerArrivalMinutes ?? parseInt(estimatedArrival, 10);
 
     if (isNaN(price) || price < 1) {
       appAlert('Invalid Price', 'Please enter a valid bid price.');
@@ -381,6 +384,12 @@ export default function CleanerJobDetailScreen() {
                 </View>
               )}
 
+              {customerArrivalMinutes ? (
+                <View className="rounded-2xl border border-accent/20 bg-accent/5 px-4 py-3.5 mb-4">
+                  <Text className="text-xs font-display font-black text-accent uppercase tracking-widest">Customer arrives in {customerArrivalMinutes} min</Text>
+                  <Text className="font-sans text-xs text-ink/60 mt-1">The customer drives to your car wash. Quoting means you will be ready for them at that time.</Text>
+                </View>
+              ) : (<>
               <Text className="text-xs font-display font-black text-ink/50 uppercase tracking-widest mb-1.5">Estimated Arrival (minutes)</Text>
               <TextInput
                 className="font-sans border-2 border-ink/10 rounded-2xl px-4 py-3.5 text-base font-bold text-ink bg-ink/[0.02] mb-4"
@@ -404,6 +413,8 @@ export default function CleanerJobDetailScreen() {
                 ))}
               </View>
 
+              </>)}
+
               <Text className="text-xs font-display font-black text-ink/50 uppercase tracking-widest mb-1.5">Message (optional)</Text>
               <TextInput
                 className="font-sans border-2 border-ink/10 rounded-2xl px-4 py-3 text-sm font-medium text-ink bg-ink/[0.02] mb-5"
@@ -419,14 +430,14 @@ export default function CleanerJobDetailScreen() {
               <TouchableOpacity
                 onPress={handleSubmitBid}
                 testID="bid-submit"
-                disabled={isSubmitting || !bidPrice || !estimatedArrival || suggestedCommissionTopup > 0}
+                disabled={isSubmitting || !bidPrice || (!estimatedArrival && !customerArrivalMinutes) || suggestedCommissionTopup > 0}
                 activeOpacity={0.85}
-                className={`py-5 rounded-[32px] items-center ${bidPrice && estimatedArrival && suggestedCommissionTopup <= 0 ? 'bg-accent shadow-lg shadow-accent/30' : 'bg-ink/10'}`}
+                className={`py-5 rounded-[32px] items-center ${bidPrice && (estimatedArrival || customerArrivalMinutes) && suggestedCommissionTopup <= 0 ? 'bg-accent shadow-lg shadow-accent/30' : 'bg-ink/10'}`}
               >
                 {isSubmitting ? (
                   <ActivityIndicator color="#fff" />
                 ) : (
-                  <Text className={`font-black text-sm uppercase tracking-widest ${bidPrice && estimatedArrival && suggestedCommissionTopup <= 0 ? 'text-white' : 'text-ink/30'}`}>
+                  <Text className={`font-black text-sm uppercase tracking-widest ${bidPrice && (estimatedArrival || customerArrivalMinutes) && suggestedCommissionTopup <= 0 ? 'text-white' : 'text-ink/30'}`}>
                     {suggestedCommissionTopup > 0 ? `Top up $${Math.max(1, suggestedCommissionTopup).toFixed(2)} first` : `Submit Bid $${bidPrice || '—'}`}
                   </Text>
                 )}

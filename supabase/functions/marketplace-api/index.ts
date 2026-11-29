@@ -80,7 +80,7 @@ const text = (value: unknown, max = 500) => typeof value === 'string' ? value.tr
 const secret = (primary: string, alias: string) => Deno.env.get(primary) || Deno.env.get(alias) || '';
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))).map(v => v.toString(16).padStart(2, '0')).join('');
-const requireKey = (value: unknown) => { const key = text(value, 160); if (!/^[A-Za-z0-9_-]{8,160}$/.test(key)) fail(400, 'A valid idempotency key is required.'); return key; };
+const requireKey = (value: unknown) => { const key = text(value, 160).replace(/[^A-Za-z0-9_-]/g, '-'); if (!/^[A-Za-z0-9_-]{8,160}$/.test(key)) fail(400, 'A valid idempotency key is required.'); return key; };
 async function assertPaymentsAvailable() {
   const [{ data: beta, error: betaError }, { data: operations, error: operationsError }] = await Promise.all([
     admin.from('configuration').select('value').eq('key', 'beta').maybeSingle(),
@@ -796,7 +796,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         if(ownerError)throw ownerError;
         if(!owner||owner.role!=='CLEANER'||owner.verificationstatus!=='VERIFIED'||!owner.cleaneragreementaccepted||!owner.cleaneronboardingcomplete||owner.issuspended||owner.isbanned||owner.accountdeletedat||(owner.servicecategories??[]).indexOf('CAR')<0||!hasCleanerSelfie(owner,site.cleaner_id))fail(409,'That wash cannot accept bookings right now. Choose another location.');
         washSite={id:site.id,cleanerId:site.cleaner_id,name:site.name,address:site.address,lat:Number(site.lat),lng:Number(site.lng)};
-        booking={...booking,serviceMode,washSiteId:site.id,washSiteCleanerId:site.cleaner_id,washSiteName:site.name,location:{lat:Number(site.lat),lng:Number(site.lng),address:site.address}};
+        const arrivalMinutes=Math.round(Number(booking.customerArrivalMinutes));
+        booking={...booking,customerArrivalMinutes:Number.isFinite(arrivalMinutes)&&arrivalMinutes>=5&&arrivalMinutes<=120?arrivalMinutes:30,serviceMode,washSiteId:site.id,washSiteCleanerId:site.cleaner_id,washSiteName:site.name,location:{lat:Number(site.lat),lng:Number(site.lng),address:site.address}};
       } else booking={...booking,serviceMode};
       const latitude=Number(booking.location?.lat),longitude=Number(booking.location?.lng);
       if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180||(latitude===0&&longitude===0))
@@ -894,7 +895,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const { data, error } = await admin.rpc('transition_booking', { p_job_id: jobId, p_actor_id: actor, p_new_status: state, p_idempotency_key: key, p_reason: text(input.reason,500) || null });
       if (error) throw error;
       const recipient = job.customerid;
-      if (recipient && recipient !== actor) await notify(recipient,{ type: state, title: state === 'EN_ROUTE' ? 'Your cleaner is on the way' : 'Your cleaning has started', body: state === 'EN_ROUTE' ? 'Your cleaner is travelling to your booking. Open Detail to follow their progress.' : 'Your cleaner has started the job.', jobId });
+      const atWash = job.data?.serviceMode === 'VISIT_WASH';
+      if (recipient && recipient !== actor) await notify(recipient,{ type: state, title: state === 'EN_ROUTE' ? (atWash ? 'The car wash is ready for you' : 'Your cleaner is on the way') : (atWash ? 'Your car wash has started' : 'Your cleaning has started'), body: state === 'EN_ROUTE' ? (atWash ? `${job.data?.washSiteName || 'The car wash'} is expecting you. Open Detail for driving directions.` : 'Your cleaner is travelling to your booking. Open Detail to follow their progress.') : (atWash ? 'Your car is being washed.' : 'Your cleaner has started the job.'), jobId });
       return { success: true, state: data.status };
     }
     case 'respondInstantOffer': {
@@ -910,8 +912,9 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)fail(400,'A current location is required to record arrival.');
       const {data,error}=await admin.rpc('mark_booking_arrived',{p_job_id:jobId,p_actor_id:actor,p_idempotency_key:key,p_latitude:latitude,p_longitude:longitude});
       if(error)throw error;
-      const {data:job}=await admin.from('jobs').select('customerid').eq('id',jobId).maybeSingle();
-      if(job?.customerid)await notify(job.customerid,{type:'CLEANER_ARRIVED',title:'Your cleaner has arrived',body:'Your cleaner recorded arrival at the booking location.',jobId});
+      const {data:job}=await admin.from('jobs').select('customerid,data').eq('id',jobId).maybeSingle();
+      const atWash=job?.data?.serviceMode==='VISIT_WASH';
+      if(job?.customerid)await notify(job.customerid,{type:'CLEANER_ARRIVED',title:atWash?'You are checked in':'Your cleaner has arrived',body:atWash?'The car wash recorded your arrival.':'Your cleaner recorded arrival at the booking location.',jobId});
       return {success:true,arrivalAt:data};
     }
     case 'respondToCompletion': {
@@ -969,12 +972,15 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       return { success:true };
     }
     case 'submitBid': {
-      const actor = authed(); const jobId = text(input.jobId,80); const bidPrice=round2(Number(input.bidPrice)); const eta=Number(input.estimatedArrival);
+      const actor = authed(); const jobId = text(input.jobId,80); const bidPrice=round2(Number(input.bidPrice)); let eta=Number(input.estimatedArrival);
       await enforceRateLimit(request,actor,'submit_bid',20,3600);
-      if (!jobId || !Number.isFinite(bidPrice) || bidPrice < 1 || bidPrice > 10000 || !Number.isInteger(eta) || eta < 1 || eta > 120) fail(400,'A valid job, bid amount and arrival estimate are required.');
+      if (!jobId || !Number.isFinite(bidPrice) || bidPrice < 1 || bidPrice > 10000) fail(400,'A valid job and bid amount are required.');
       const [profileResult,jobResult] = await Promise.all([admin.from('users').select('*').eq('id',actor).single(),admin.from('jobs').select('*').eq('id',jobId).single()]);
       if (profileResult.error || jobResult.error) fail(404,'Job or cleaner not found.');
       const profile=profileResult.data, job=jobResult.data;
+      // Car-wash visit: the customer chose when they will arrive; the cleaner accepts that time.
+      if (job.data?.serviceMode==='VISIT_WASH' && Number.isInteger(Number(job.data?.customerArrivalMinutes))) eta=Number(job.data.customerArrivalMinutes);
+      if (!Number.isInteger(eta) || eta < 1 || eta > 120) fail(400,'Choose an arrival estimate between 1 and 120 minutes.');
       if (profile.role!=='CLEANER' || profile.verificationstatus!=='VERIFIED' || !profile.cleaneragreementaccepted || !profile.cleaneronboardingcomplete || profile.issuspended || profile.isbanned || profile.accountdeletedat || Number(profile.balance)<0) fail(403,'Complete cleaner verification and resolve any outstanding commission before bidding.');
       if ((await reviewAccountIds()).has(String(job.customerid)) !== (profile.isreviewaccount===true)) fail(404,'This booking is no longer available.');
       if (String(job.data?.isFavoriteRebook)==='true' && job.data?.preferredCleanerId && job.data.preferredCleanerId!==actor) fail(404,'This booking was sent to another cleaner.');
@@ -2164,8 +2170,11 @@ Deno.serve(async request => {
     const user=publicActions.has(name)?null:await getUser(request);
     return reply(await dispatch(name,payload.data??{},request,user),200,origin);
   } catch(error) {
-    const status=error instanceof ApiError?error.status:500;
-    if(status>=500)console.error('marketplace-api error',String(error));
-    return reply({error:error instanceof ApiError?error.message:'The service could not complete this request.'},status,origin);
+    // Business rules raised in the database (RAISE EXCEPTION, code P0001) carry a readable reason.
+    const dbRule=!(error instanceof ApiError)&&(error as {code?:string})?.code==='P0001'&&typeof (error as {message?:unknown}).message==='string'?String((error as {message:string}).message).slice(0,300):null;
+    const status=error instanceof ApiError?error.status:dbRule?409:500;
+    if(status>=500)console.error('marketplace-api error',String(error),JSON.stringify(error));
+    const message=error instanceof ApiError?error.message:dbRule?(/[.!?]$/.test(dbRule)?dbRule:`${dbRule}.`):'The service could not complete this request.';
+    return reply({error:message},status,origin);
   }
 });

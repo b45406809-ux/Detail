@@ -103,6 +103,7 @@ export function toCleanerBookingSummary(job: Json) {
     bookingMode: job.bookingmode,
     serviceMode: data.serviceMode === 'VISIT_WASH' ? 'VISIT_WASH' : 'MOBILE',
     washSiteName: isPublicWashSite ? safeText(data.washSiteName, 80) : '',
+    customerArrivalMinutes: isPublicWashSite && Number.isInteger(Number(data.customerArrivalMinutes)) ? Number(data.customerArrivalMinutes) : null,
     budget: job.budget,
     biddingExpiresAt: job.biddingexpiresat,
     estimatedDuration: job.estimatedduration,
