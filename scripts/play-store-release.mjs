@@ -35,6 +35,18 @@ async function attempt(label, fn) { try { await fn(); note(true, label); return 
 const edit = await request(`${root}/edits`, 'POST', '{}');
 const e = `${root}/edits/${encodeURIComponent(edit.id)}`;
 const u = `${uploadRoot}/edits/${encodeURIComponent(edit.id)}`;
+if (process.env.STATUS_ONLY === 'true') {
+  // Read-only: what each track holds. The edit is discarded, so nothing changes.
+  const tracks = (await request(`${e}/tracks`, 'GET')).tracks ?? [];
+  const lines = ['## Google Play status', ''];
+  for (const track of tracks) for (const release of track.releases ?? []) {
+    lines.push(`- ${track.track}: **${release.status}** — version ${(release.versionCodes ?? []).join(', ')}${release.name ? ` (${release.name})` : ''}${release.userFraction ? `, ${release.userFraction * 100}% rollout` : ''}`);
+  }
+  console.log(lines.join('\n'));
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+  await fetch(e, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
+  process.exit(0);
+}
 const lang = listing.language;
 
 await attempt('Store listing text (title, short and full description)', () => request(`${e}/listings/${lang}`, 'PUT', JSON.stringify(listing)));

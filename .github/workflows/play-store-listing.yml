@@ -9,6 +9,11 @@ on:
         description: Version code to release to Production (blank = listing only)
         required: false
         type: string
+      status_only:
+        description: Only report what each track holds (changes nothing)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,7 @@ jobs:
     env:
       GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
       PROMOTE_VERSION_CODE: ${{ inputs.promote_version_code }}
+      STATUS_ONLY: ${{ inputs.status_only }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
