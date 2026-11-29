@@ -5,13 +5,18 @@
 //
 // Env: ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_KEY_P8, CUSTOMER_PASSWORD, CLEANER_PASSWORD,
 //      CONTACT_FIRST_NAME, CONTACT_LAST_NAME, CONTACT_PHONE, CONTACT_EMAIL,
-//      BUILD_NUMBER (optional, defaults to the newest valid 1.0.0 build), MODE=fill|submit
+//      BUILD_NUMBER (optional, defaults to the newest valid build of the app.json version), MODE=fill|submit
 import { createPrivateKey, sign as cryptoSign } from 'node:crypto';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 
 const BUNDLE_ID = 'zw.co.detailapp.mobile';
-const VERSION = '1.0.0';
-const BUILD_VERSION = '1.0.0'; // CFBundleShortVersionString of the uploaded builds
+// The version being prepared comes from the app config, so a new release only bumps app.json.
+const VERSION = JSON.parse(readFileSync(new URL('../mobile/app.json', import.meta.url), 'utf8')).expo.version;
+const BUILD_VERSION = VERSION; // CFBundleShortVersionString of the uploaded builds
+// "What's New" text, required for every version after the first.
+const WHATS_NEW = `Car wash visits: choose when you will arrive and get driving directions to the car wash.
+Clearer messages when a booking step cannot be completed.
+Fixes for rescheduling a booking and recording arrival.`;
 const MODE = ['submit', 'status', 'availability'].includes(process.env.MODE) ? process.env.MODE : 'fill';
 const report = [];
 const note = (ok, text) => { report.push(`${ok ? '✅' : '⚠️'} ${text}`); console.log(`${ok ? 'OK' : 'TODO'}: ${text}`); };
@@ -96,7 +101,7 @@ async function attempt(label, fn) {
 const app = (await asc(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`)).data?.[0];
 if (!app) throw new Error('App not found in App Store Connect.');
 
-// Version 1.0.0 (create it if needed).
+// The app.json version (create it if needed).
 // Use the version that is still being prepared (it may be named 1.0 rather than 1.0.0).
 const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY', 'DEVELOPER_REMOVED_FROM_SALE'];
 const allVersions = (await asc(`/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS&limit=20`)).data ?? [];
@@ -170,7 +175,8 @@ await attempt('Copyright set', () => asc(`/v1/appStoreVersions/${version.id}`, {
 // Version text (description, keywords, URLs).
 await attempt('Description, keywords, promotional text, support and marketing URLs set', async () => {
   const locs = (await asc(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`)).data ?? [];
-  const attributes = { description: LISTING.description, keywords: LISTING.keywords, promotionalText: LISTING.promotionalText, supportUrl: LISTING.supportUrl, marketingUrl: LISTING.marketingUrl };
+  const released = allVersions.some((v) => v.id !== version.id && ['READY_FOR_SALE', 'READY_FOR_DISTRIBUTION'].includes(v.attributes.appVersionState ?? v.attributes.appStoreState));
+  const attributes = { description: LISTING.description, keywords: LISTING.keywords, promotionalText: LISTING.promotionalText, supportUrl: LISTING.supportUrl, marketingUrl: LISTING.marketingUrl, ...(released ? { whatsNew: WHATS_NEW } : {}) };
   const loc = locs.find((l) => l.attributes.locale === 'en-US') ?? locs[0];
   if (loc) await asc(`/v1/appStoreVersionLocalizations/${loc.id}`, { method: 'PATCH', body: { data: { type: 'appStoreVersionLocalizations', id: loc.id, attributes } } });
   else await asc('/v1/appStoreVersionLocalizations', { method: 'POST', body: { data: { type: 'appStoreVersionLocalizations', attributes: { locale: 'en-US', ...attributes }, relationships: { appStoreVersion: { data: { type: 'appStoreVersions', id: version.id } } } } } });
@@ -254,7 +260,7 @@ await attempt('Build attached to the version', async () => {
 });
 
 // Screenshots: upload app-store/screenshots/*.png (1290x2796 or 1320x2868), replacing what is there.
-import { readdirSync, readFileSync, existsSync as fileExists } from 'node:fs';
+import { readdirSync, existsSync as fileExists } from 'node:fs';
 import { createHash } from 'node:crypto';
 const SHOT_DIR = 'app-store/screenshots';
 const shotFiles = fileExists(SHOT_DIR) ? readdirSync(SHOT_DIR).filter((f) => /\.(png|jpe?g)$/i.test(f)).sort() : [];
@@ -266,6 +272,8 @@ if (shotFiles.length && MODE !== 'submit') {
     const displayType = process.env.SCREENSHOT_DISPLAY_TYPE || 'APP_IPHONE_67';
     const sets = (await asc(`/v1/appStoreVersionLocalizations/${loc.id}/appScreenshotSets`)).data ?? [];
     let set = sets.find((s) => s.attributes.screenshotDisplayType === displayType);
+    // A new version starts with the previous version's screenshots; keep them.
+    if (set && ((await asc(`/v1/appScreenshotSets/${set.id}/appScreenshots`)).data ?? []).length) { report.push('   (kept the screenshots already on this version)'); return; }
     if (!set) set = (await asc('/v1/appScreenshotSets', { method: 'POST', body: { data: { type: 'appScreenshotSets', attributes: { screenshotDisplayType: displayType }, relationships: { appStoreVersionLocalization: { data: { type: 'appStoreVersionLocalizations', id: loc.id } } } } } })).data;
     for (const old of (await asc(`/v1/appScreenshotSets/${set.id}/appScreenshots`)).data ?? []) await asc(`/v1/appScreenshots/${old.id}`, { method: 'DELETE' });
     for (const file of shotFiles) {
