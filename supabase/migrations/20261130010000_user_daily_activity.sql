@@ -57,14 +57,14 @@ as $$
     'activeToday', (select count(distinct userid) from activity where day = p_today),
     'active7d', (select count(distinct userid) from activity where day > p_today - 7),
     'active30d', (select count(distinct a.userid) from public.user_daily_activity a join real_users u on u.id = a.userid where a.day > p_today - 30),
-    'activeTodayByPlatform', coalesce((select jsonb_object_agg(platform, n) from (select platform, count(distinct userid) n from activity where day = p_today group by platform) t), '{}'::jsonb),
-    'usersByPlatform30d', coalesce((select jsonb_object_agg(platform, n) from (select platform, count(*) n from latest_platform group by platform) t), '{}'::jsonb),
+    'activeTodayByPlatform', coalesce((select jsonb_object_agg(platform, n) from (select platform, count(distinct userid) as n from activity where day = p_today group by platform) t), '{}'::jsonb),
+    'usersByPlatform30d', coalesce((select jsonb_object_agg(platform, n) from (select platform, count(*) as n from latest_platform group by platform) t), '{}'::jsonb),
     'series', coalesce((select jsonb_agg(jsonb_build_object('day', d::date, 'active', coalesce(x.active, 0), 'ios', coalesce(x.ios, 0), 'android', coalesce(x.android, 0), 'signups', coalesce(s.signups, 0)) order by d)
-      from generate_series(p_today - (p_days - 1), p_today, interval '1 day') d
-      left join (select day, count(distinct userid) active, count(distinct userid) filter (where platform = 'ios') ios, count(distinct userid) filter (where platform = 'android') android from activity group by day) x on x.day = d::date
-      left join (select (createdat at time zone 'Africa/Harare')::date day, count(*) signups from real_users group by 1) s on s.day = d::date), '[]'::jsonb),
+      from generate_series(p_today - (p_days - 1), p_today, interval '1 day') as g(d)
+      left join (select day, count(distinct userid) as active, count(distinct userid) filter (where platform = 'ios') as ios, count(distinct userid) filter (where platform = 'android') as android from activity group by day) x on x.day = d::date
+      left join (select (createdat at time zone 'Africa/Harare')::date as day, count(*) as signups from real_users group by 1) s on s.day = d::date), '[]'::jsonb),
     'downloads', coalesce((select jsonb_agg(jsonb_build_object('day', day, 'store', store, 'downloads', downloads) order by day) from public.store_daily_downloads where day > p_today - p_days), '[]'::jsonb),
-    'downloadsTotal', coalesce((select jsonb_object_agg(store, n) from (select store, sum(downloads) n from public.store_daily_downloads group by store) t), '{}'::jsonb),
+    'downloadsTotal', coalesce((select jsonb_object_agg(store, n) from (select store, sum(downloads) as n from public.store_daily_downloads group by store) t), '{}'::jsonb),
     'trackingSince', (select min(day) from public.user_daily_activity)
   );
 $$;
