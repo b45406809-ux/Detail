@@ -143,6 +143,30 @@ async function getUser(request: Request): Promise<User> {
   if (error || !data.user) throw new ApiError(401, 'Sign in required.');
   return data.user;
 }
+/** Which phone the request came from: the app's own header when present, else the user agent
+ *  (iOS apps send CFNetwork/Darwin, Android apps send okhttp, browsers send Mozilla). */
+function requestPlatform(request: Request): 'ios'|'android'|'web'|'unknown' {
+  const declared = (request.headers.get('x-detail-platform') ?? '').toLowerCase();
+  if (declared === 'ios' || declared === 'android' || declared === 'web') return declared;
+  const agent = request.headers.get('user-agent') ?? '';
+  if (/CFNetwork|Darwin|iPhone|iPad|iOS/i.test(agent) && !/Mozilla/i.test(agent)) return 'ios';
+  if (/okhttp|Dalvik|Android/i.test(agent) && !/Mozilla/i.test(agent)) return 'android';
+  if (/Mozilla/i.test(agent)) return /iPhone|iPad/i.test(agent) ? 'ios' : /Android/i.test(agent) ? 'android' : 'web';
+  return 'unknown';
+}
+const harareDay = (at = Date.now()) => new Date(at + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const activitySeen = new Map<string, number>();
+/** Daily active users: one row per user, day and platform. Throttled per worker; never blocks a request. */
+function trackActivity(userId: string, request: Request) {
+  const platform = requestPlatform(request), day = harareDay(), key = `${userId}|${day}|${platform}`, now = Date.now();
+  if ((activitySeen.get(key) ?? 0) > now - 15 * 60 * 1000) return;
+  activitySeen.set(key, now);
+  if (activitySeen.size > 5000) activitySeen.clear();
+  const appVersion = text(request.headers.get('x-detail-app-version'), 20) || null;
+  const write = admin.from('user_daily_activity').upsert({ userid: userId, day, platform, appversion: appVersion, lastseen: new Date(now).toISOString() }, { onConflict: 'userid,day,platform' })
+    .then(({ error }) => { if (error) console.warn('activity tracking skipped', error.message); });
+  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(write);
+}
 /** App Review accounts form a closed pair: they only ever match each other, never real users. */
 async function reviewAccountIds(): Promise<Set<string>> {
   const {data,error}=await admin.from('users').select('id').eq('isreviewaccount',true).limit(20);
@@ -1594,6 +1618,11 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const {data,error}=await admin.rpc('admin_database_usage'); if(error)throw error;
       return {asOf:new Date().toISOString(),...data,providerMeters:{},source:'live fallback'};
     }
+    case 'adminAudienceStats': {
+      const actor=authed(); await requireAdmin(actor);
+      const {data,error}=await admin.rpc('admin_audience_stats',{p_today:harareDay(),p_days:14});if(error)throw error;
+      return {asOf:new Date().toISOString(),timezone:'Africa/Harare',...data};
+    }
     case 'adminOverview': {
       const actor=authed(); await requireAdmin(actor);
       const period=['7d','30d','12m'].includes(input.period)?input.period:'30d';
@@ -1811,7 +1840,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         if(module==='bookings')return {id:row.id,createdAt:row.createdat,Booking:row.id,Customer:row.customername??row.customerid??'—',Cleaner:row.cleanername??row.cleanerid??'—',Service:row.servicetype??row.category??'—',Scheduled:row.scheduleddatetime??row.scheduledtime??'—',Status:row.status,Payment:row.paymentstatus??row.paymentmethod??'—'};
         if(module==='support'){
           const context=supportContext.get(row.id)??{},customer=context.customer??{},cleanerProfile=context.cleaner??{},reporter=context.reporter??{},reportedUser=context.reportedUser??{},job=context.job??{};
-          return {id:row.id,createdAt:row.createdat,Case:row.id,Booking:row.jobid??'General support',Reason:row.reason??'Support request',Opened:row.createdat,Owner:row.ownerid?(profileMap.get(row.ownerid)?.displayname??row.ownerid):'Unassigned',Status:row.status,
+          return {id:row.id,createdAt:row.createdat,Case:row.id,Booking:row.jobid??'General support',Reason:row.reason??'Support request',Opened:row.createdat,Customer:customer.displayname??'—',Cleaner:cleanerProfile.displayname??'—',Type:String(row.data?.type??row.data?.category??'GENERAL'),Owner:row.ownerid?(profileMap.get(row.ownerid)?.displayname??row.ownerid):'Unassigned',Status:row.status,
             reporterName:reporter.displayname??'Unknown reporter',reporterContact:[reporter.email,reporter.phone].filter(Boolean).join(' · '),
             reportedUserName:reportedUser.displayname??'—',reportedUserContact:[reportedUser.email,reportedUser.phone].filter(Boolean).join(' · '),
             customerName:customer.displayname??'—',customerContact:[customer.email,customer.phone].filter(Boolean).join(' · '),
@@ -2154,7 +2183,7 @@ Deno.serve(async request => {
     status:204,
     headers:{
       'access-control-allow-origin':origin??'*',
-      'access-control-allow-headers':'authorization, x-client-info, apikey, content-type',
+      'access-control-allow-headers':'authorization, x-client-info, apikey, content-type, x-detail-platform, x-detail-app-version',
       'access-control-allow-methods':'POST, OPTIONS',
       'vary':'Origin',
     },
@@ -2168,6 +2197,7 @@ Deno.serve(async request => {
     const name=text(payload.name,100); if(!name)fail(400,'Action name is required.');
     const publicActions=new Set(['getBetaConfig','joinWaitlist','blogPublicList']);
     const user=publicActions.has(name)?null:await getUser(request);
+    if(user&&!name.startsWith('admin'))trackActivity(user.id,request);
     return reply(await dispatch(name,payload.data??{},request,user),200,origin);
   } catch(error) {
     // Business rules raised in the database (RAISE EXCEPTION, code P0001) carry a readable reason.

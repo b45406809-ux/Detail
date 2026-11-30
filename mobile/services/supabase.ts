@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient, type User as SupabaseUser } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { signMediaValue } from './storage';
 import { resolveMediaInBackground } from './deferredMedia';
 import { unregisterCurrentPushDevice } from './pushRegistration';
@@ -32,6 +33,8 @@ const webStorage = {
 
 export const supabase = createClient(supabaseUrl || 'http://127.0.0.1:54321', supabaseAnonKey || 'local-anon-key', {
   auth: { storage: Platform.OS === 'web' ? webStorage : AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false, flowType: 'pkce' },
+  // Lets the admin overview count daily active users per platform (iPhone / Android).
+  global: { headers: { 'x-detail-platform': Platform.OS, 'x-detail-app-version': String(Constants.expoConfig?.version ?? '') } },
 });
 
 export interface SupabaseCompatUser {
