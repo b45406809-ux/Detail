@@ -53,6 +53,7 @@ jobs:
           npm run build --prefix site
           test -f site/dist/index.html
           test -f site/dist/.htaccess
+          grep -q 'Retention and account deletion' site/dist/privacy.html
           grep -q -- '--lime:#3906D2' site/dist/assets/*.css
         env:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
