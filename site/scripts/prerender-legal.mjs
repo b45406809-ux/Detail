@@ -1,6 +1,5 @@
-// Writes a fully rendered /privacy page into dist so crawlers (Google Play's policy
-// check, search engines) see the policy text without running JavaScript.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+// Serve complete legal pages without requiring JavaScript.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -9,27 +8,49 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = resolve(siteRoot, 'dist');
+const template = readFileSync(resolve(dist, 'index.html'), 'utf8');
+const css = template.match(/<link rel="stylesheet"[^>]*>/)?.[0];
+if (!css) throw new Error('Missing stylesheet in the marketing build.');
+
+const pages = [
+  {
+    component: 'PrivacyPolicy',
+    file: 'privacy.html',
+    heading: 'Privacy Policy',
+    description: 'How Catalyst Labs (PRIVATE) Limited collects, uses, shares and deletes information in Detail: Cleaning Services.',
+  },
+  {
+    component: 'AccountDeletion',
+    file: 'account-deletion.html',
+    heading: 'Delete your Detail account',
+    description: 'How to request deletion of your Detail: Cleaning Services account and associated data.',
+  },
+];
+
 const server = await createServer({ root: siteRoot, configFile: false, logLevel: 'error', server: { middlewareMode: true }, appType: 'custom', optimizeDeps: { noDiscovery: true, entries: [] } });
 try {
-  const { PrivacyPolicy } = await server.ssrLoadModule('/src/PrivacyPolicy.tsx');
-  const body = renderToStaticMarkup(React.createElement(PrivacyPolicy));
-  if (!body.includes('Privacy Policy') || body.length < 5000) throw new Error('Privacy policy render looks incomplete');
-
-  const title = 'Privacy Policy — Detail';
-  const description = 'How Detail (a Catalyst Labs product) collects, uses, shares and deletes information in the Detail app and website.';
-  const url = 'https://detailapp.co.zw/privacy';
-  let html = readFileSync(resolve(dist, 'index.html'), 'utf8');
-  const swap = (pattern, value) => { if (!pattern.test(html)) throw new Error(`Missing ${pattern}`); html = html.replace(pattern, value); };
-  swap(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
-  swap(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${description}" />`);
-  swap(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${url}" />`);
-  swap(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${url}" />`);
-  swap(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${title}" />`);
-  swap(/<meta name="twitter:title" content="[^"]*" \/>/, `<meta name="twitter:title" content="${title}" />`);
-  swap(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
-  mkdirSync(dist, { recursive: true });
-  writeFileSync(resolve(dist, 'privacy.html'), html);
-  console.log(`Prerendered dist/privacy.html (${body.length} chars of policy markup)`);
+  for (const page of pages) {
+    const module = await server.ssrLoadModule('/src/' + page.component + '.tsx');
+    const body = renderToStaticMarkup(React.createElement(module[page.component]));
+    if (!body.includes('<h1>' + page.heading + '</h1>')) throw new Error('Missing heading in ' + page.file);
+    const html = [
+      '<!doctype html>',
+      '<html lang="en">',
+      '<head>',
+      '  <meta charset="UTF-8" />',
+      '  <meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+      '  <title>' + page.heading + ' | Detail</title>',
+      '  <meta name="description" content="' + page.description + '" />',
+      '  <link rel="canonical" href="https://detailapp.co.zw/' + page.file + '" />',
+      '  <link rel="icon" href="/favicon.png" type="image/png" />',
+      '  ' + css,
+      '</head>',
+      '<body><div id="root">' + body + '</div></body>',
+      '</html>',
+    ].join('\n');
+    writeFileSync(resolve(dist, page.file), html);
+    console.log('Prerendered ' + page.file);
+  }
 } finally {
   await server.close();
 }
