@@ -3,7 +3,7 @@ import { Paynow } from 'npm:paynow@2.2.2';
 import { initiatePaynowMobile } from '../_shared/paynow_mobile.ts';
 import { pollPaynowStatus } from '../_shared/paynow_poll.ts';
 import { paynowFetch } from '../_shared/paynow_relay.ts';
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from 'npm:@aws-sdk/client-s3@3.840.0';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command } from 'npm:@aws-sdk/client-s3@3.840.0';
 import { getSignedUrl } from 'npm:@aws-sdk/s3-request-presigner@3.840.0';
 import { hasRecentSupabaseAuthentication } from '../_shared/session_auth.ts';
 import { adminStepUpFailure } from '../_shared/admin_step_up.ts';
@@ -59,6 +59,69 @@ async function signedMediaUrl(value: unknown, expiresInSeconds = 3600): Promise<
     return data.signedUrl;
   }
 }
+async function listAccountBookings(actor: string): Promise<Array<{ id: string }>> {
+  const bookings: Array<{ id: string }> = [];
+  let after: string | undefined;
+  while (true) {
+    const query = admin.from('jobs').select('id').or(`customerid.eq.${actor},cleanerid.eq.${actor}`)
+      .order('id').limit(500);
+    const { data, error } = await (after ? query.gt('id', after) : query);
+    if (error) throw error;
+    if (!data.length) return bookings;
+    bookings.push(...data);
+    after = data[data.length - 1].id;
+  }
+}
+
+async function removeAccountMedia(prefixes: string[]) {
+  const r2 = r2Client();
+  const bucket = r2Bucket();
+  const legacyStorage = admin.storage.from('detail-media');
+
+  async function removeLegacyFolder(folder: string) {
+    let offset = 0;
+    const paths: string[] = [];
+    while (true) {
+      const { data, error } = await legacyStorage.list(folder, { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
+      if (error) throw error;
+      if (!data.length) break;
+      for (const item of data) {
+        const path = `${folder}/${item.name}`;
+        if (item.id) paths.push(path);
+        else await removeLegacyFolder(path);
+      }
+      offset += data.length;
+    }
+    for (let index = 0; index < paths.length; index += 100) {
+      const { error } = await legacyStorage.remove(paths.slice(index, index + 100));
+      if (error) throw error;
+    }
+  }
+
+  try {
+    for (const prefix of prefixes) {
+      // Re-list the first page after each batch so retries can start at the same prefix.
+      while (true) {
+        const { Contents = [] } = await r2.send(new ListObjectsV2Command({
+          Bucket: bucket, Prefix: `${prefix}/`, MaxKeys: 1000,
+        }));
+        if (!Contents.length) break;
+        const objects = Contents.map(({ Key }) => {
+          if (!Key?.startsWith(`${prefix}/`)) throw new Error('Unexpected account media key.');
+          return { Key };
+        });
+        const result = await r2.send(new DeleteObjectsCommand({
+          Bucket: bucket, Delete: { Objects: objects, Quiet: true },
+        }));
+        if (result.Errors?.length) throw new Error('R2 did not delete all requested media.');
+      }
+      await removeLegacyFolder(prefix);
+    }
+  } finally {
+    r2.destroy();
+  }
+}
+
 const cleanerSelfiePath = (userId: string) => `detail-media/profile-photos/${userId}/avatar.jpg`;
 const hasCleanerSelfie = (profile: Json, userId: string) => profile.photourl === cleanerSelfiePath(userId) && !!profile.cleanerselfieat;
 async function cleanerBookingSummary(job: Json, includePhotos = false) {
@@ -165,7 +228,7 @@ function trackActivity(userId: string, request: Request) {
   const appVersion = text(request.headers.get('x-detail-app-version'), 20) || null;
   const write = admin.from('user_daily_activity').upsert({ userid: userId, day, platform, appversion: appVersion, lastseen: new Date(now).toISOString() }, { onConflict: 'userid,day,platform' })
     .then(({ error }) => { if (error) console.warn('activity tracking skipped', error.message); });
-  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(write);
+  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(Promise.resolve(write));
 }
 /** App Review accounts form a closed pair: they only ever match each other, never real users. */
 async function reviewAccountIds(): Promise<Set<string>> {
@@ -1531,9 +1594,12 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const appleIdentity=(authRecord.user?.identities??[]).find(identity=>identity.provider==='apple');
       const appleSubject=String(appleIdentity?.identity_data?.sub??'');
       const appleAuthorizationCode=text(input.appleAuthorizationCode,4096);
-      const [profileResult,bookingResult]=await Promise.all([admin.from('users').select('balance,earningsbalance,commissionbalance,commissionowed,walletrestricted').eq('id',actor).single(),admin.from('jobs').select('id').or(`customerid.eq.${actor},cleanerid.eq.${actor}`)]);
-      if(profileResult.error)throw profileResult.error;if(bookingResult.error)throw bookingResult.error;
-      const profile=profileResult.data,bookings=bookingResult.data;
+      const [profileResult, bookings] = await Promise.all([
+        admin.from('users').select('balance,earningsbalance,commissionbalance,commissionowed,walletrestricted').eq('id',actor).single(),
+        listAccountBookings(actor),
+      ]);
+      if (profileResult.error) throw profileResult.error;
+      const profile = profileResult.data;
       if(Number(profile?.balance??0)>0||Number(profile?.earningsbalance??0)>0||Number(profile?.commissionbalance??0)>0||Number(profile?.commissionowed??0)>0||profile?.walletrestricted)fail(409,'Settle your wallet balances, commission or wallet restriction before deleting your account.');
       const {error}=await admin.rpc('close_account',{p_user_id:actor});
       if(error){
@@ -1553,15 +1619,16 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         console.error('Account deletion failed during account closure', error.code, error.message);
         fail(503,'Account deletion could not be completed. Please contact support and try again.');
       }
-      const prefixes=[`profile-photos/${actor}`,`verification/${actor}`,`job-photos/${actor}`,`cleaner-portfolio/${actor}`,...(bookings??[]).flatMap((booking:Json)=>[`job-completion/${booking.id}/${actor}`,`chat-photos/${booking.id}/${actor}`,`chat-audio/${booking.id}/${actor}`])];
-      const storage=admin.storage.from('detail-media');
-      for(const prefix of prefixes){
-        const paths:string[]=[];
-        for(let offset=0;offset<10000;offset+=1000){
-          const {data:objects,error:listError}=await storage.list(prefix,{limit:1000,offset});if(listError)throw new ApiError(503,'Could not remove private media. Retry account deletion.');
-          const files=(objects??[]).filter(item=>item.id).map(item=>`${prefix}/${item.name}`);paths.push(...files);if((objects??[]).length<1000)break;
-        }
-        for(let index=0;index<paths.length;index+=100){const {error:removeError}=await storage.remove(paths.slice(index,index+100));if(removeError)throw new ApiError(503,'Could not remove private media. Retry account deletion.');}
+      const prefixes = [
+        ...['profile-photos', 'verification', 'job-photos', 'cleaner-portfolio'].map(folder => `${folder}/${actor}`),
+        ...bookings.flatMap(({ id }) => ['job-completion', 'chat-photos', 'chat-audio', 'support-evidence']
+          .map(folder => `${folder}/${id}/${actor}`)),
+      ];
+      try {
+        await removeAccountMedia(prefixes);
+      } catch (error) {
+        console.error('Account media cleanup failed', error instanceof Error ? error.name : 'UnknownError');
+        fail(503, 'Could not remove private media. Retry account deletion.');
       }
       // Soft deletion anonymizes Auth while preserving UUID references held by
       // retained bookings, support cases, payouts and accounting records.
