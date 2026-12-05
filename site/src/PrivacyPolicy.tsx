@@ -3,7 +3,7 @@ import { BrandMark } from './BrandMark';
 
 export function PrivacyPolicy() {
   return <>
-    <header><a className="logo" href="/"><BrandMark />DETAIL</a><a className="nav-cta" href="/">Back home</a></header>
+    <header><a className="logo" href="/"><BrandMark />Detail: Cleaning Services</a><a className="nav-cta" href="/">Back home</a></header>
     <main className="legal">
       <p className="eyebrow">CATALYST LABS</p>
       <h1>Privacy Policy</h1>

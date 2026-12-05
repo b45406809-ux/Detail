@@ -5,7 +5,7 @@ export function AccountDeletion() {
   return (
     <>
       <header>
-        <a className="logo" href="/"><BrandMark />DETAIL</a>
+        <a className="logo" href="/"><BrandMark />Detail: Cleaning Services</a>
         <a className="nav-cta" href="/">Back home</a>
       </header>
       <main className="legal">

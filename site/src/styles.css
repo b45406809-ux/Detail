@@ -24,3 +24,5 @@
 .final .store-buttons{justify-content:center;margin-top:30px}
 @media(max-width:900px){.download{align-items:flex-start;flex-direction:column}.download .store-buttons{justify-content:flex-start}}
 @media(max-width:430px){.store-buttons{gap:6px}.store-buttons img{height:48px;max-width:min(48vw,175px)}}
+
+@media(max-width:600px){header{gap:12px}.logo{font-size:14px;gap:6px}}
