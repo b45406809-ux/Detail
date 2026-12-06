@@ -17,8 +17,8 @@ const APP_STORE_URL = 'https://apps.apple.com/zw/app/detail-cleaning-services/id
 
 function StoreButtons({ className = '' }: { className?: string }) {
   return <div className={`store-buttons ${className}`}>
-    <a href={GOOGLE_PLAY_URL} aria-label="Get Detail: Cleaning Services on Google Play"><img src="/store-badges/google-play-badge.png" alt="Get it on Google Play" /></a>
-    <a href={APP_STORE_URL} aria-label="Download Detail: Cleaning Services on the App Store"><img src="/store-badges/app-store-badge.svg" alt="Download on the App Store" /></a>
+    <a href={GOOGLE_PLAY_URL} aria-label="Get Detail: Cleaning Services on Google Play"><img className="google-play-badge" src="/store-badges/google-play-badge.png" alt="Get it on Google Play" /></a>
+    <a href={APP_STORE_URL} aria-label="Download Detail: Cleaning Services on the App Store"><img className="app-store-badge" src="/store-badges/app-store-badge.svg" alt="Download on the App Store" /></a>
   </div>;
 }
 
