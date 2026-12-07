@@ -127,15 +127,15 @@ export default function CleanerAgreementScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-slate-100">
+    <SafeAreaView className="flex-1 bg-surface">
+      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-ink/10">
         <TouchableOpacity
           onPress={() => goBackSafely()}
           className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
-        <Text className="text-xl font-display font-black text-slate-900">Detail Cleaner Agreement</Text>
+        <Text className="text-xl font-display font-black text-ink">Detail Cleaner Agreement</Text>
       </View>
 
       {accepted ? (
@@ -143,19 +143,19 @@ export default function CleanerAgreementScreen() {
           <View className="w-20 h-20 bg-emerald-50 rounded-3xl items-center justify-center mb-4">
             <CheckCircle size={40} color="#10b981" />
           </View>
-          <Text className="text-2xl font-display font-black text-slate-900 text-center mb-2">
+          <Text className="text-2xl font-display font-black text-ink text-center mb-2">
             Agreement Accepted
           </Text>
-          <Text className="font-sans text-sm text-slate-500 font-medium text-center mb-8">
+          <Text className="font-sans text-sm text-ink/65 font-medium text-center mb-8">
             You're now a verified Detail cleaner. Start accepting jobs!
           </Text>
           {organizationCode.trim() ? organizationJoined ? (
             <Text className="font-sans text-sm text-emerald-700 text-center mb-6">You’ve joined the organization successfully.</Text>
           ) : (
             <View className="w-full mb-6 gap-3">
-              <Text className="font-sans text-sm text-slate-600 text-center">Your cleaner account is active, but the organization invitation still needs to be accepted.</Text>
+              <Text className="font-sans text-sm text-ink/65 text-center">Your cleaner account is active, but the organization invitation still needs to be accepted.</Text>
               {organizationError ? <Text accessibilityRole="alert" className="font-sans text-xs text-red-600 text-center">{organizationError}</Text> : null}
-              <TextInput value={organizationCode} onChangeText={setOrganizationCode} autoCapitalize="characters" autoCorrect={false} placeholder="Organization invitation code" className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-ink" />
+              <TextInput value={organizationCode} onChangeText={setOrganizationCode} autoCapitalize="characters" autoCorrect={false} placeholder="Organization invitation code" className="rounded-2xl border border-ink/10 bg-slate-50 px-4 py-3 text-center text-ink" />
               <TouchableOpacity disabled={isAccepting || !organizationCode.trim()} onPress={() => void joinOrganization()} className="rounded-2xl border border-accent py-4 items-center">
                 {isAccepting ? <ActivityIndicator color="#3906D2" /> : <Text className="font-display font-black text-accent">Join organization</Text>}
               </TouchableOpacity>
@@ -177,27 +177,27 @@ export default function CleanerAgreementScreen() {
             contentContainerClassName="px-5 pt-6 pb-6"
             showsVerticalScrollIndicator={false}
           >
-            <Text className="font-sans text-xs text-slate-400 font-medium mb-1">
+            <Text className="font-sans text-xs text-ink/65 font-medium mb-1">
               Catalyst Labs (PRIVATE) LIMITED, trading as Detail — Zimbabwe
             </Text>
-            <Text className="font-sans text-xs text-slate-400 font-medium mb-6">
+            <Text className="font-sans text-xs text-ink/65 font-medium mb-6">
               Please read all terms before accepting
             </Text>
-            <Text className="font-sans text-xs text-slate-500 font-bold mb-6">Version cleaner-2026-11-25-wallet-direct-payments-v2</Text>
+            <Text className="font-sans text-xs text-ink/65 font-bold mb-6">Version cleaner-2026-11-25-wallet-direct-payments-v2</Text>
             {TERMS.map(({ title, body }) => (
               <View key={title} className="mb-6">
-                <Text className="text-base font-display font-black text-slate-900 mb-2">{title}</Text>
-                <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed">{body}</Text>
+                <Text className="text-base font-display font-black text-ink mb-2">{title}</Text>
+                <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed">{body}</Text>
               </View>
             ))}
-            <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed italic mb-2">
+            <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed italic mb-2">
               By accepting, you confirm you've read and understood this Agreement, that you
               operate as an independent service provider, and that all information you've
               provided to Detail is accurate and complete.
             </Text>
           </ScrollView>
 
-          <View className="px-5 pb-8 pt-4 border-t border-slate-100">
+          <View className="px-5 pb-8 pt-4 border-t border-ink/10">
             <TouchableOpacity
               onPress={handleAccept}
               disabled={isAccepting}

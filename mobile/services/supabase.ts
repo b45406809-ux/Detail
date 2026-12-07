@@ -58,7 +58,7 @@ function compatUser(user: SupabaseUser | null): SupabaseCompatUser | null {
     email: user.email ?? null,
     emailVerified: !!user.email_confirmed_at,
     phoneNumber: user.phone ?? undefined,
-    displayName: typeof profile.displayName === 'string' ? profile.displayName : undefined,
+    displayName: [profile.displayName, profile.full_name, profile.name].find((name): name is string => typeof name === 'string' && !!name.trim()),
     photoURL: typeof profile.avatar_url === 'string' ? profile.avatar_url : undefined,
     _user: user,
     getIdToken: async (forceRefresh = false) => {

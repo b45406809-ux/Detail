@@ -14,6 +14,7 @@ import { configureNotificationChannels, resolveNotificationTarget } from '../ser
 import { DynamicNotification, DynamicNotificationBanner } from '../components/DynamicNotificationBanner';
 import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
 import { Manrope_700Bold, Manrope_800ExtraBold } from '@expo-google-fonts/manrope';
+import { AppearanceProvider, useAppearance } from '../context/AppearanceContext';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AppDialogHost } from '../components/AppDialog';
@@ -27,10 +28,10 @@ SplashScreen.preventAutoHideAsync();
 function AuthGuard() {
   const { user, profile, isLoading, profileError, refreshProfile } = useAuth();
   const segments = useSegments();
-  const { next } = useLocalSearchParams<{next?:string}>();
+  const { next, edit } = useLocalSearchParams<{next?:string; edit?:string}>();
 
   useEffect(() => {
-    if (isLoading || profileError) return;
+    if (isLoading || profileError || (user && edit === 'name' && segments[0] === '(auth)' && (segments as string[])[1] === 'create-profile')) return;
 
     const inAuthGroup = segments[0] === '(auth)';
     const currentScreen = String((segments as string[])[0] === '(auth)' ? (segments as string[])[1] || '' : (segments as string[])[0] || '');
@@ -55,10 +56,10 @@ function AuthGuard() {
         router.replace(currentScreen==='permissions'&&next==='cleaner'?'/register-cleaner':'/home');
       }
     }
-  }, [user, profile, isLoading, profileError, segments, next]);
+  }, [user, profile, edit, isLoading, profileError, segments, next]);
 
   const overlayStyle = { position: 'absolute' as const, top: 0, bottom: 0, left: 0, right: 0, zIndex: 1000, elevation: 1000 };
-  if (profileError && user) return <View style={overlayStyle} className="items-center justify-center bg-white px-8"><Text accessibilityRole="alert" className="text-center text-base font-sans text-ink mb-5">{profileError}</Text><Pressable accessibilityRole="button" onPress={() => void refreshProfile().catch(() => undefined)} className="rounded-2xl bg-accent px-6 py-4"><Text className="font-display font-bold text-white">Try again</Text></Pressable></View>;
+  if (profileError && user) return <View style={overlayStyle} className="items-center justify-center bg-surface px-8"><Text accessibilityRole="alert" className="text-center text-base font-sans text-ink mb-5">{profileError}</Text><Pressable accessibilityRole="button" onPress={() => void refreshProfile().catch(() => undefined)} className="rounded-2xl bg-accent px-6 py-4"><Text className="font-display font-bold text-white">Try again</Text></Pressable></View>;
   if (isLoading) return <AuthLoadingOverlay style={overlayStyle} />;
 
   return null;
@@ -140,6 +141,11 @@ function EnvironmentIndicator() {
 }
 
 export default function RootLayout() {
+  return <AppearanceProvider><AppLayout /></AppearanceProvider>;
+}
+
+function AppLayout() {
+  const { dark } = useAppearance();
   const [startupReady, setStartupReady] = React.useState(false);
   const [, setFontsLoaded] = React.useState(false);
   const [pendingNotification, setPendingNotification] = useState<Notifications.NotificationResponse | null>(null);
@@ -243,8 +249,8 @@ export default function RootLayout() {
                 else router.push('/notifications');
               }}
             />
-            <StatusBar style="auto" />
-            <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+            <StatusBar style={dark ? "light" : "dark"} />
+            <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right', contentStyle: { backgroundColor: dark ? '#100D20' : '#F5F5F7' } }}>
             <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
             <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
             {/* Stack screens without tab bar */}

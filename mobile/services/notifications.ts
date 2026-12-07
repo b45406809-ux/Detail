@@ -53,6 +53,7 @@ export async function getExpoPushToken(): Promise<string | null> {
       Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
     if (!projectId) return null; // not linked to an EAS project yet
 
+    await configureNotificationChannels();
     const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
     return data;
   } catch (err) {

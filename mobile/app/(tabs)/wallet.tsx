@@ -299,7 +299,7 @@ export default function WalletScreen() {
       <View className="px-5 pt-4 pb-4">
         <View className="flex-row items-center gap-3">
           {isVerification && <TouchableOpacity accessibilityLabel="Back to cleaner registration" onPress={() => router.back()} className="p-2"><ArrowLeft size={22} color="#150256" /></TouchableOpacity>}
-          <Text className="text-2xl font-display font-black text-slate-900 tracking-tight">{isVerification ? 'Verification payment' : 'Wallet'}</Text>
+          <Text className="text-2xl font-display font-black text-ink tracking-tight">{isVerification ? 'Verification payment' : 'Wallet'}</Text>
         </View>
       </View>
 
@@ -318,11 +318,11 @@ export default function WalletScreen() {
           </TouchableOpacity>
           <Text className="font-sans text-xs text-white/60 mt-3">Your $1 minimum credit covers up to $10 of accepted bookings.</Text>
         </View>
-        <View className="rounded-3xl border border-slate-100 bg-white p-5">
-          <Text className="font-display font-black text-slate-900">Total earnings</Text>
+        <View className="rounded-3xl border border-ink/10 bg-surface p-5">
+          <Text className="font-display font-black text-ink">Total earnings</Text>
           {earningsError ? (
             <View>
-              <Text className="mt-2 font-sans text-sm text-slate-500">Could not load earnings.</Text>
+              <Text className="mt-2 font-sans text-sm text-ink/65">Could not load earnings.</Text>
               <TouchableOpacity accessibilityRole="button" onPress={() => setEarningsRetry(value => value + 1)} className="self-start py-2">
                 <Text className="font-sans-bold text-sm text-accent">Retry earnings</Text>
               </TouchableOpacity>
@@ -331,8 +331,8 @@ export default function WalletScreen() {
             <ActivityIndicator accessibilityLabel="Loading earnings" color="#3906D2" style={{ alignSelf: 'flex-start', marginTop: 8 }} />
           ) : earnings ? (
             <>
-              <Text className="mt-2 text-3xl font-display font-black text-slate-900">${earnings.totalEarnings.toFixed(2)}</Text>
-              <Text className="mt-1 font-sans text-sm text-slate-500">After Detail commission across {earnings.completedJobs} completed {earnings.completedJobs === 1 ? 'booking' : 'bookings'}. Customer payments are settled directly with you.</Text>
+              <Text className="mt-2 text-3xl font-display font-black text-ink">${earnings.totalEarnings.toFixed(2)}</Text>
+              <Text className="mt-1 font-sans text-sm text-ink/65">After Detail commission across {earnings.completedJobs} completed {earnings.completedJobs === 1 ? 'booking' : 'bookings'}. Customer payments are settled directly with you.</Text>
             </>
           ) : null}
         </View>
@@ -364,16 +364,16 @@ export default function WalletScreen() {
             setEarningsRetry(value => value + 1);
           }}
           ListHeaderComponent={<View>
-            <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">EcoCash payment history</Text>
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">EcoCash payment history</Text>
             {paymentHistory.filter(payment => !['FAILED', 'CANCELLED'].includes(payment.status) || !hiddenPayments.includes(payment.referenceNumber)).map(payment => {
               const unresolved = !isTopupFinished(payment.status);
-              return <View key={payment.referenceNumber} className="bg-white rounded-2xl border border-slate-100 p-4 mb-3">
+              return <View key={payment.referenceNumber} className="bg-surface rounded-2xl border border-ink/10 p-4 mb-3">
                 <View className="flex-row justify-between gap-3">
-                  <Text className="font-display font-black text-slate-900">EcoCash · ${payment.amount.toFixed(2)}</Text>
+                  <Text className="font-display font-black text-ink">EcoCash · ${payment.amount.toFixed(2)}</Text>
                   <Text className={unresolved ? 'text-amber-700' : 'text-slate-600'}>{payment.status === 'INITIATING' ? 'Unconfirmed' : payment.status === 'APP_CANCELLED' ? 'Cancelled in Detail' : payment.status.toLowerCase().replace(/_/g, ' ')}</Text>
                 </View>
-                <Text className="text-xs text-slate-500 mt-1">{formatDate(payment.createdAt, 'Date unavailable')}</Text>
-                <Text selectable className="text-xs text-slate-500 mt-1">{payment.referenceNumber}</Text>
+                <Text className="text-xs text-ink/65 mt-1">{formatDate(payment.createdAt, 'Date unavailable')}</Text>
+                <Text selectable className="text-xs text-ink/65 mt-1">{payment.referenceNumber}</Text>
                 {unresolved && <View className="flex-row flex-wrap gap-4 mt-3">
                   <TouchableOpacity disabled={Boolean(checkingPayment) || isLoading} onPress={() => void checkHistoryPayment(payment)}>
                     <Text className="font-sans-bold text-accent">{checkingPayment === payment.referenceNumber ? 'Checking…' : 'Check status'}</Text>
@@ -392,16 +392,16 @@ export default function WalletScreen() {
             {!paymentHistoryLoading && paymentPage !== null && <TouchableOpacity onPress={() => void loadPaymentHistory(paymentPage)} className="py-3">
               <Text className="font-sans-bold text-accent">Load older payments</Text>
             </TouchableOpacity>}
-            <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mt-4 mb-3">Wallet transactions</Text>
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mt-4 mb-3">Wallet transactions</Text>
           </View>}
           ListEmptyComponent={transactionsLoading ? (
           <LoadingList rows={3} />
         ) : transactionsError ? (
           <LoadingError message="Could not load transactions. Check your connection and try again." onRetry={() => setTransactionsRetry(value => value + 1)} />
         ) : (
-          <View className="bg-white rounded-3xl p-8 items-center border border-slate-100">
+          <View className="bg-surface rounded-3xl p-8 items-center border border-ink/10">
             <CreditCard size={30} color="#3906D2" style={{ marginBottom: 12 }} />
-            <Text className="text-sm font-display font-black text-slate-600 text-center">
+            <Text className="text-sm font-display font-black text-ink/65 text-center">
               No transactions yet
             </Text>
           </View>
@@ -410,7 +410,7 @@ export default function WalletScreen() {
               <Text className="font-sans-bold text-accent">Load older wallet transactions</Text>
             </TouchableOpacity> : null}
             renderItem={({ item }) => (
-              <View className="bg-white rounded-3xl p-4 flex-row items-center gap-4 border border-slate-100">
+              <View className="bg-surface rounded-3xl p-4 flex-row items-center gap-4 border border-ink/10">
                 <View
                   className={`w-12 h-12 rounded-2xl items-center justify-center ${
                     item.type === 'CREDIT' ? 'bg-emerald-50' : 'bg-red-50'
@@ -423,8 +423,8 @@ export default function WalletScreen() {
                   )}
                 </View>
                 <View className="flex-1">
-                  <Text className="text-sm font-display font-black text-slate-900">{item.description}</Text>
-                  <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">
+                  <Text className="text-sm font-display font-black text-ink">{item.description}</Text>
+                  <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                     {formatDate(item.createdAt, 'Date unavailable')}
                   </Text>
                 </View>
@@ -451,27 +451,27 @@ export default function WalletScreen() {
       <Modal visible={isAddFundsOpen} transparent animationType="slide" onRequestClose={() => setIsAddFundsOpen(false)}>
         {isAddFundsOpen && <AppDialogHost />}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 justify-center bg-[#150256]/55 px-5">
-          <View className="bg-white rounded-[28px] p-6">
+          <View className="bg-surface rounded-[28px] p-6">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xl font-display font-black text-slate-900">Pay with EcoCash</Text>
+              <Text className="text-xl font-display font-black text-ink">Pay with EcoCash</Text>
               <TouchableOpacity accessibilityLabel="Close payment" onPress={() => setIsAddFundsOpen(false)}>
                 <X size={22} color="#94a3b8" />
               </TouchableOpacity>
             </View>
             {pendingReference ? (
-              <Text className="font-sans text-sm text-slate-600 mb-5">Approve the request on your EcoCash phone, then check its status here. Pending requests expire in Detail after 5 minutes.</Text>
+              <Text className="font-sans text-sm text-ink/65 mb-5">Approve the request on your EcoCash phone, then check its status here. Pending requests expire in Detail after 5 minutes.</Text>
             ) : (
               <>
-                <Text className="font-sans text-sm text-slate-600 mb-5">
+                <Text className="font-sans text-sm text-ink/65 mb-5">
                   {isVerification ? 'Pay $2.00 USD: $1.00 covers your identity check and $1.00 remains as your minimum cleaner commission deposit.' : 'Commission top-ups start at $1.00 USD. Top-ups first clear any commission due.'}
                 </Text>
                 {!isVerification && <>
-                  <Text className="font-sans-bold text-sm text-slate-700 mb-2">Amount (USD)</Text>
-                  <TextInput accessibilityLabel="Amount in US dollars" className="bg-slate-50 rounded-2xl px-4 py-4 mb-4 font-sans text-slate-900"
+                  <Text className="font-sans-bold text-sm text-ink mb-2">Amount (USD)</Text>
+                  <TextInput accessibilityLabel="Amount in US dollars" className="bg-slate-50 rounded-2xl px-4 py-4 mb-4 font-sans text-ink"
                     placeholder="1.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
                 </>}
-                <Text className="font-sans-bold text-sm text-slate-700 mb-2">EcoCash mobile number</Text>
-                <TextInput accessibilityLabel="EcoCash mobile number" className="bg-slate-50 rounded-2xl px-4 py-4 mb-5 font-sans text-slate-900"
+                <Text className="font-sans-bold text-sm text-ink mb-2">EcoCash mobile number</Text>
+                <TextInput accessibilityLabel="EcoCash mobile number" className="bg-slate-50 rounded-2xl px-4 py-4 mb-5 font-sans text-ink"
                   placeholder="077 123 4567" keyboardType="phone-pad" value={ecoCashPhone} onChangeText={setEcoCashPhone} />
               </>
             )}
@@ -483,7 +483,7 @@ export default function WalletScreen() {
                 </Text>
               )}
             </TouchableOpacity>
-            {pendingReference && <TouchableOpacity accessibilityRole="button" onPress={() => cancelPayment(pendingReference)} disabled={isLoading || Boolean(checkingPayment)} className="mt-3 rounded-full border border-slate-200 py-4 items-center"><Text className="font-sans-bold text-sm text-accent">Cancel payment</Text></TouchableOpacity>}
+            {pendingReference && <TouchableOpacity accessibilityRole="button" onPress={() => cancelPayment(pendingReference)} disabled={isLoading || Boolean(checkingPayment)} className="mt-3 rounded-full border border-ink/10 py-4 items-center"><Text className="font-sans-bold text-sm text-accent">Cancel payment</Text></TouchableOpacity>}
           </View>
         </KeyboardAvoidingView>
       </Modal>

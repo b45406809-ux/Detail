@@ -39,7 +39,7 @@ jobs:
             exit 1
           }
           supabase db lint --local --schema public --fail-on error
-          deno check --config supabase/functions/deno.json supabase/functions/marketplace-api/index.ts
+          deno check --config supabase/functions/deno.json supabase/functions/marketplace-api/index.ts supabase/functions/delivery-worker/index.ts
       - name: Type check and deploy marketplace API only
         if: inputs.function_only
         run: |
@@ -57,6 +57,7 @@ jobs:
           supabase db push --dry-run
           supabase db push --yes
           supabase functions deploy marketplace-api --project-ref "$SUPABASE_PROJECT_REF" --use-api
+          supabase functions deploy delivery-worker --project-ref "$SUPABASE_PROJECT_REF" --use-api
       - name: Stop local services
         if: always() && inputs.function_only == false
         run: supabase stop --no-backup

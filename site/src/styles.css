@@ -28,3 +28,5 @@
 @media(max-width:430px){.store-buttons{gap:8px;flex-wrap:nowrap}}
 
 @media(max-width:600px){header{gap:12px}.logo{font-size:14px;gap:6px}}
+
+.hero-screenshot{display:block;width:auto;height:min(100%,540px);max-width:100%;object-fit:contain;border-radius:24px}

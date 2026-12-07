@@ -70,13 +70,13 @@ export default function ReviewsScreen() {
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
         <TouchableOpacity
           onPress={() => goBackSafely()}
-          className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-slate-100"
+          className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/10"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
         <View className="flex-1">
-          <Text className="text-xl font-display font-black text-slate-900">My Reviews</Text>
-          <Text className="font-sans text-xs text-slate-400 font-medium">
+          <Text className="text-xl font-display font-black text-ink">My Reviews</Text>
+          <Text className="font-sans text-xs text-ink/65 font-medium">
             Ratings left by customers
           </Text>
         </View>
@@ -84,9 +84,9 @@ export default function ReviewsScreen() {
 
       {/* Summary card */}
       {averageRating !== null && (
-        <View className="mx-5 mb-5 bg-white rounded-3xl p-5 flex-row items-center gap-5 border border-slate-100">
+        <View className="mx-5 mb-5 bg-surface rounded-3xl p-5 flex-row items-center gap-5 border border-ink/10">
           <View className="items-center">
-            <Text className="text-4xl font-display font-black text-slate-900">
+            <Text className="text-4xl font-display font-black text-ink">
               {averageRating.toFixed(1)}
             </Text>
             <View className="flex-row mt-1">
@@ -102,17 +102,17 @@ export default function ReviewsScreen() {
           </View>
           <View className="w-px h-12 bg-slate-100" />
           <View>
-            <Text className="text-2xl font-display font-black text-slate-900">{reviews.length}</Text>
-            <Text className="font-sans text-xs text-slate-400 font-medium uppercase tracking-wider">
+            <Text className="text-2xl font-display font-black text-ink">{reviews.length}</Text>
+            <Text className="font-sans text-xs text-ink/65 font-medium uppercase tracking-wider">
               Total reviews
             </Text>
           </View>
           <View className="w-px h-12 bg-slate-100" />
           <View>
-            <Text className="text-2xl font-display font-black text-slate-900">
+            <Text className="text-2xl font-display font-black text-ink">
               {profile?.jobsCompleted ?? 0}
             </Text>
-            <Text className="font-sans text-xs text-slate-400 font-medium uppercase tracking-wider">
+            <Text className="font-sans text-xs text-ink/65 font-medium uppercase tracking-wider">
               Jobs done
             </Text>
           </View>
@@ -126,10 +126,10 @@ export default function ReviewsScreen() {
       ) : reviews.length === 0 ? (
         <View className="flex-1 items-center justify-center px-8">
           <Text className="font-sans text-4xl mb-4">⭐</Text>
-          <Text className="text-lg font-display font-black text-slate-900 text-center">
+          <Text className="text-lg font-display font-black text-ink text-center">
             No reviews yet
           </Text>
-          <Text className="font-sans text-sm text-slate-400 font-medium text-center mt-2">
+          <Text className="font-sans text-sm text-ink/65 font-medium text-center mt-2">
             Complete jobs to receive ratings from customers
           </Text>
         </View>
@@ -140,13 +140,13 @@ export default function ReviewsScreen() {
           contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32, gap: 12 }}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => (
-            <View className="bg-white rounded-3xl p-5 border border-slate-100">
+            <View className="bg-surface rounded-3xl p-5 border border-ink/10">
               <View className="flex-row items-start justify-between mb-3">
                 <View>
-                  <Text className="text-sm font-display font-black text-slate-900">
+                  <Text className="text-sm font-display font-black text-ink">
                     {item.customerName || 'Customer'}
                   </Text>
-                  <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">
+                  <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                     {formatDate(item.createdAt, 'Date unavailable')}
                   </Text>
                 </View>
@@ -163,7 +163,7 @@ export default function ReviewsScreen() {
                 </View>
               </View>
               {item.comment ? (
-                <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed italic">
+                <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed italic">
                   "{item.comment}"
                 </Text>
               ) : (

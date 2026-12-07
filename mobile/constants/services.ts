@@ -2,6 +2,8 @@
 import type { HouseCondition, CarCondition } from '../types';
 
 export const SERVICE_PACKAGES = {
+  LAUNDRY: [{ id: 'LAUNDRY', label: 'Laundry', price: '', description: 'Wash, dry, fold or iron.' }],
+  CARPET: [{ id: 'CARPET', label: 'Carpet Cleaning', price: '', description: 'Fitted carpet or removable rugs.' }],
   HOUSE: [
     { id: 'BASIC_HOUSE', label: 'Basic House Clean', price: '$10', description: 'A basic clean for everyday household maintenance.' },
     { id: 'SPECIFIC_ROOM', label: 'Specific Room / Part', price: '$15', description: 'For a particular room, area or part of the house.' },
@@ -68,3 +70,9 @@ export const TIME_OPTIONS = [
   { id: 'TOMORROW', label: 'Tomorrow', sub: 'Schedule for tomorrow' },
   { id: 'CUSTOM', label: 'Pick Date', sub: 'Choose a specific date' },
 ] as const;
+
+export const TRANSPORT_LABELS = {
+  ON_SITE: 'Clean at my location',
+  CLEANER: 'Cleaner picks up and returns',
+  CUSTOMER: 'I drop off and collect',
+} as const;

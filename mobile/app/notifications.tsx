@@ -78,7 +78,7 @@ export default function NotificationsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-canvas">
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
-        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-ink/5">
+        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/5">
           <ArrowLeft size={18} color="#150256" />
         </TouchableOpacity>
         <Text className="text-xl font-display font-black text-ink">Notifications</Text>
@@ -110,7 +110,7 @@ export default function NotificationsScreen() {
               <TouchableOpacity
                 onPress={() => openNotification(item)}
                 activeOpacity={0.85}
-                className={`bg-white rounded-3xl p-4 flex-row items-start gap-3 border ${item.read ? 'border-ink/5' : 'border-accent/30'}`}
+                className={`bg-surface rounded-3xl p-4 flex-row items-start gap-3 border ${item.read ? 'border-ink/5' : 'border-accent/30'}`}
               >
                 <View className={`w-10 h-10 rounded-2xl items-center justify-center ${item.read ? 'bg-ink/5' : 'bg-accent/10'}`}>
                   <Icon size={18} color={item.read ? '#9C94C4' : '#3906D2'} />

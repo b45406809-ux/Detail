@@ -1,3 +1,5 @@
+import { TRANSPORT_LABELS } from '../../constants/services';
+import { isProfileNameValid } from '../../utils/profileName';
 import { appAlert } from '@/components/AppDialog';
 import { RemoteImage, prefetchPhotos } from '../../components/RemoteImage';
 import { goBackSafely } from '@/utils/navigation';
@@ -72,6 +74,13 @@ export default function CleanerJobDetailScreen() {
   const customerArrivalMinutes = job?.category === 'CAR' && job?.serviceMode === 'VISIT_WASH' ? Number((job as any)?.customerArrivalMinutes) || 30 : null;
 
   const handleSubmitBid = async () => {
+    if (!isProfileNameValid(profile?.displayName ?? '')) {
+      appAlert('Confirm your name', 'Enter the name you use in real life before bidding.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Edit name', onPress: () => router.push('/(auth)/create-profile?edit=name') },
+      ]);
+      return;
+    }
     const price = parseFloat(bidPrice);
     // At a car wash the customer sets when they will arrive; the cleaner accepts that time.
     const eta = customerArrivalMinutes ?? parseInt(estimatedArrival, 10);
@@ -130,7 +139,7 @@ export default function CleanerJobDetailScreen() {
 
   if (isLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-white">
+      <View className="flex-1 items-center justify-center bg-surface">
         <ActivityIndicator color="#3906D2" size="large" />
       </View>
     );
@@ -139,7 +148,7 @@ export default function CleanerJobDetailScreen() {
   if (!job) {
     const selfieRequired = /front-camera selfie/i.test(previewError);
     return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center px-6">
+      <SafeAreaView className="flex-1 bg-surface items-center justify-center px-6">
         <Text className="text-lg font-display font-black text-ink text-center">{selfieRequired ? 'Cleaner profile selfie required' : 'Booking unavailable'}</Text>
         <Text className="mt-2 text-center font-sans text-sm text-ink/60">{selfieRequired ? 'Take a current selfie with your front camera in Profile. Customers will see it on your cleaner profile.' : previewError || 'This booking may no longer be available.'}</Text>
         {selfieRequired && <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} className="mt-5 rounded-2xl bg-accent px-5 py-3"><Text className="font-display font-black text-white">Open Profile</Text></TouchableOpacity>}
@@ -195,7 +204,7 @@ export default function CleanerJobDetailScreen() {
     <SafeAreaView className="flex-1 bg-canvas">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
-          <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-ink/5">
+          <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/5">
             <ArrowLeft size={18} color="#150256" />
           </TouchableOpacity>
           <View className="flex-1">
@@ -210,11 +219,11 @@ export default function CleanerJobDetailScreen() {
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 40 }}>
-          <View className="mx-5 bg-white rounded-3xl p-5 border border-ink/5 mb-4">
+          <View className="mx-5 bg-surface rounded-3xl p-5 border border-ink/5 mb-4">
             <View className="flex-row items-center gap-2 mb-3">
               {job.category === 'CAR' ? <Car size={14} color="#3906D2" /> : <Home size={14} color="#3906D2" />}
               <Text className="text-xs font-display font-black text-ink/40 uppercase tracking-widest">
-                {job.category === 'CAR' ? 'Car Cleaning' : 'House Cleaning'}
+                {job.category === 'CAR' ? 'Car Cleaning' : job.category === 'HOUSE' ? 'House Cleaning' : job.serviceType}
               </Text>
             </View>
 
@@ -227,7 +236,7 @@ export default function CleanerJobDetailScreen() {
               />
               <DetailRow icon={DollarSign} title="Customer Budget" value={budgetLabel} />
               <DetailRow icon={Clock} title="Estimated Duration" value={formatDuration(job.estimatedDuration)} />
-              <DetailRow icon={Sparkles} title={job.category === 'HOUSE' ? 'Property condition' : 'Vehicle condition'} value={conditionLabel} highlight />
+              <DetailRow icon={Sparkles} title={job.category === 'HOUSE' ? 'Property condition' : job.category === 'CAR' ? 'Vehicle condition' : 'Condition'} value={conditionLabel} highlight />
               {!!job.suppliesRequired && <DetailRow icon={Sparkles} title="Cleaner supplies" value={job.suppliesFee ? `Customer offers $${Number(job.suppliesFee).toFixed(2)} for supplies` : 'Cleaner should bring supplies'} />}
               {isVisitWash && <DetailRow icon={Home} title="Selected car wash" value={job.washSiteName || 'Customer selected car wash'} />}
               {job.category === 'HOUSE' && (
@@ -351,7 +360,7 @@ export default function CleanerJobDetailScreen() {
               <Text className="text-xs font-sans text-emerald-700/80 text-center mt-1">Waiting for the customer to accept</Text>
             </View>
           ) : (
-            <View className="mx-5 bg-white rounded-3xl p-5 border border-ink/5">
+            <View className="mx-5 bg-surface rounded-3xl p-5 border border-ink/5">
               <Text className="text-xs font-display font-black text-ink/40 uppercase tracking-widest mb-4">Place Your Bid</Text>
 
               <Text className="text-xs font-display font-black text-ink/50 uppercase tracking-widest mb-1.5">Your Price (USD)</Text>
@@ -493,6 +502,12 @@ function DetailRow({
 function getChecklistTags(job: Job): string[] {
   const checklist = job.checklist;
   if (!checklist) return [];
+  if (checklist.category === 'LAUNDRY' || checklist.category === 'CARPET') {
+    return [
+      `${checklist.quantity} ${checklist.category === 'LAUNDRY' ? 'loads' : 'carpets or rugs'}`,
+      TRANSPORT_LABELS[checklist.transport], checklist.itemType, checklist.size, ...(checklist.tasks ?? []),
+    ].filter((value): value is string => Boolean(value));
+  }
   if (checklist.category === 'HOUSE') {
     const c = checklist as HouseChecklist;
     const extra = checklist as any;

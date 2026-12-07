@@ -558,13 +558,13 @@ export default function MessagesScreen() {
   if (activeJobId) {
     const convo = conversations.find((c) => c.jobId === activeJobId);
     return (
-      <SafeAreaView className="flex-1 bg-white">
+      <SafeAreaView className="flex-1 bg-surface">
         <KeyboardAvoidingView
           className="flex-1"
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           {/* Chat header */}
-          <View className="flex-row items-center gap-3 px-4 py-3 border-b border-slate-100">
+          <View className="flex-row items-center gap-3 px-4 py-3 border-b border-ink/10">
             <TouchableOpacity
               onPress={() => setActiveJobId(null)}
               className="w-10 h-10 items-center justify-center"
@@ -573,10 +573,10 @@ export default function MessagesScreen() {
             </TouchableOpacity>
             <ProfileAvatar userId={convo?.otherUserId} photo={convo?.otherUserPhoto} name={convo?.otherUserName} size={40} />
             <View className="flex-1">
-              <Text className="text-base font-display font-black text-slate-900">
+              <Text className="text-base font-display font-black text-ink">
                 {convo?.otherUserName ?? 'Chat'}
               </Text>
-              <Text className="font-sans text-xs text-slate-400 font-medium">
+              <Text className="font-sans text-xs text-ink/65 font-medium">
                 Job #{activeJobId.slice(-6).toUpperCase()}
               </Text>
             </View>
@@ -610,7 +610,7 @@ export default function MessagesScreen() {
 
           {/* Messages */}
           {chatError ? <View className="items-center px-4 py-2"><Text accessibilityRole="alert" className="text-center text-xs text-rose-700">{chatError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setChatRetry(value => value + 1)} className="mt-1 rounded-full bg-rose-50 px-3 py-1"><Text className="text-xs font-bold text-rose-800">Retry messages</Text></TouchableOpacity></View> : null}
-        {chatReadOnly ? <View className="mx-4 mt-3 rounded-2xl bg-slate-100 px-4 py-3"><Text className="text-xs font-bold text-slate-700">{activeConversation ? 'This booking is cancelled. Recent messages are read-only.' : 'Chat is available once a cleaner is assigned.'}</Text></View> : null}
+        {chatReadOnly ? <View className="mx-4 mt-3 rounded-2xl bg-slate-100 px-4 py-3"><Text className="text-xs font-bold text-ink">{activeConversation ? 'This booking is cancelled. Recent messages are read-only.' : 'Chat is available once a cleaner is assigned.'}</Text></View> : null}
         {conversationBlocked ? <View className="mx-4 mt-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3"><Text className="text-xs font-bold text-rose-900">{blockedByMe ? 'You blocked this person' : 'This person blocked you'}</Text><Text className="mt-1 text-xs leading-5 text-rose-800">Existing history stays available. New messages, photos and voice notes are disabled{blockedByMe ? ' until you unblock them from the conversation menu.' : ' in this conversation.'}</Text></View> : null}
         <TouchableOpacity
           accessibilityRole="button"
@@ -633,7 +633,7 @@ export default function MessagesScreen() {
             keyExtractor={(m) => m.id}
             contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 16, gap: 8 }}
             onContentSizeChange={() => { if (preserveChatScrollRef.current) { preserveChatScrollRef.current = false; return; } flatListRef.current?.scrollToEnd({ animated: false }); }}
-            ListHeaderComponent={hasOlderMessages ? <TouchableOpacity accessibilityRole="button" disabled={isLoadingOlder} onPress={loadOlderMessages} className="self-center rounded-full bg-slate-100 px-4 py-2"><Text className="text-xs font-bold text-slate-700">{isLoadingOlder ? 'Loading older messages…' : 'Load older messages'}</Text></TouchableOpacity> : null}
+            ListHeaderComponent={hasOlderMessages ? <TouchableOpacity accessibilityRole="button" disabled={isLoadingOlder} onPress={loadOlderMessages} className="self-center rounded-full bg-slate-100 px-4 py-2"><Text className="text-xs font-bold text-ink">{isLoadingOlder ? 'Loading older messages…' : 'Load older messages'}</Text></TouchableOpacity> : null}
             renderItem={({ item }) => {
               const isMe = item.senderId === user?.uid;
               return (
@@ -656,7 +656,7 @@ export default function MessagesScreen() {
                         <Text className={`text-sm font-medium ${isMe ? 'text-white' : 'text-slate-900'}`}>{item.text}</Text>
                       </View>
                     )}
-                    {!isMe ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Report this message" onPress={() => chooseReportReason(item)} className="mt-1 self-start flex-row items-center gap-1 py-1"><Flag size={12} color="#64748b" /><Text className="text-[11px] font-semibold text-slate-500">Report</Text></TouchableOpacity> : null}
+                    {!isMe ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Report this message" onPress={() => chooseReportReason(item)} className="mt-1 self-start flex-row items-center gap-1 py-1"><Flag size={12} color="#64748b" /><Text className="text-[11px] font-semibold text-ink/65">Report</Text></TouchableOpacity> : null}
                   </View>
                 </View>
               );
@@ -675,24 +675,24 @@ export default function MessagesScreen() {
                 <TouchableOpacity
                   onPress={() => sendMessage(reply)}
                   disabled={conversationBlocked || chatReadOnly}
-                  className="bg-slate-100 px-4 py-2 rounded-full border border-slate-200"
+                  className="bg-slate-100 px-4 py-2 rounded-full border border-ink/10"
                 >
-                  <Text className="font-sans text-xs font-bold text-slate-600">{reply}</Text>
+                  <Text className="font-sans text-xs font-bold text-ink/65">{reply}</Text>
                 </TouchableOpacity>
               )}
             />
           </View>
 
           {/* Input */}
-          <View className="flex-row items-center gap-3 px-4 py-3 border-t border-slate-100">
+          <View className="flex-row items-center gap-3 px-4 py-3 border-t border-ink/10">
             {isRecordingVoice ? (
               <>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel="Cancel voice note" onPress={() => void finishVoiceRecording(false)} className="w-11 h-11 rounded-2xl items-center justify-center bg-slate-100">
                   <X size={19} color="#64748b" />
                 </TouchableOpacity>
                 <View className="flex-1">
-                  <Text className="text-sm font-semibold text-slate-900">Recording voice note</Text>
-                  <Text className="mt-0.5 text-xs font-medium text-slate-500">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')} / 01:00</Text>
+                  <Text className="text-sm font-semibold text-ink">Recording voice note</Text>
+                  <Text className="mt-0.5 text-xs font-medium text-ink/65">{String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:{String(recordingSeconds % 60).padStart(2, '0')} / 01:00</Text>
                 </View>
                 <TouchableOpacity accessibilityRole="button" accessibilityLabel="Stop and send voice note" onPress={() => void finishVoiceRecording(true)} className="w-11 h-11 rounded-2xl items-center justify-center bg-accent">
                   <Square size={17} color="#fff" fill="#fff" />
@@ -710,7 +710,7 @@ export default function MessagesScreen() {
                   {isSendingPhoto ? <ActivityIndicator size="small" color="#3906D2" /> : <ImagePlus size={18} color="#3906D2" />}
                 </TouchableOpacity>
                 <TextInput
-                  className="font-sans flex-1 bg-slate-50 rounded-2xl px-4 py-3 text-sm font-medium text-slate-900 border border-slate-100"
+                  className="font-sans flex-1 bg-slate-50 rounded-2xl px-4 py-3 text-sm font-medium text-ink border border-ink/10"
                   placeholder="Type a message…"
                   placeholderTextColor="#94a3b8"
                   value={inputText}
@@ -751,7 +751,7 @@ export default function MessagesScreen() {
     <SafeAreaView className="flex-1 bg-canvas">
       {/* Header */}
       <View className="px-5 pt-4 pb-4">
-        <Text className="text-3xl font-display font-black text-slate-900 tracking-tight">Messages</Text>
+        <Text className="text-3xl font-display font-black text-ink tracking-tight">Messages</Text>
       </View>
 
       {isLoading ? (
@@ -766,8 +766,8 @@ export default function MessagesScreen() {
           <View className="w-20 h-20 bg-slate-100 rounded-3xl items-center justify-center mb-4">
             <MessageSquare size={36} color="#94a3b8" />
           </View>
-          <Text className="text-lg font-display font-black text-slate-700 text-center">No conversations yet</Text>
-          <Text className="font-sans text-sm text-slate-400 font-medium text-center mt-2">
+          <Text className="text-lg font-display font-black text-ink text-center">No conversations yet</Text>
+          <Text className="font-sans text-sm text-ink/65 font-medium text-center mt-2">
             Messages will appear here once a job is accepted
           </Text>
         </View>
@@ -786,7 +786,7 @@ export default function MessagesScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingHorizontal: 20, gap: 12, paddingBottom: 32 }}
           ListHeaderComponent={
-            <View className="mb-2 flex-row items-center gap-3 rounded-3xl border border-slate-200 bg-white px-4 py-3.5">
+            <View className="mb-2 flex-row items-center gap-3 rounded-3xl border border-ink/10 bg-surface px-4 py-3.5">
               <Search size={20} color="#64748b" />
               <TextInput
                 value={conversationSearch}
@@ -795,11 +795,11 @@ export default function MessagesScreen() {
                 placeholderTextColor="#64748b"
                 accessibilityLabel="Search conversations"
                 returnKeyType="search"
-                className="flex-1 font-sans text-base text-slate-900"
+                className="flex-1 font-sans text-base text-ink"
               />
             </View>
           }
-          ListEmptyComponent={<Text className="py-8 text-center font-sans text-sm text-slate-400">No conversations match your search.</Text>}
+          ListEmptyComponent={<Text className="py-8 text-center font-sans text-sm text-ink/65">No conversations match your search.</Text>}
           renderItem={({ item }) => {
             const unread = item.unreadCount > 0;
             const noMessages = !item.lastMessageAt || item.lastMessage === 'No messages yet';
@@ -809,7 +809,7 @@ export default function MessagesScreen() {
                 onPress={() => openConversation(item.jobId)}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.otherUserName}, ${item.serviceType}${unread ? `, ${item.unreadCount} unread` : ''}`}
-                className="flex-row items-center gap-4 rounded-[28px] bg-white px-4 py-4 shadow-sm"
+                className="flex-row items-center gap-4 rounded-[28px] bg-surface px-4 py-4 shadow-sm"
                 activeOpacity={0.8}
               >
                 <View>
@@ -818,7 +818,7 @@ export default function MessagesScreen() {
                 </View>
                 <View className="flex-1">
                   <View className="flex-row items-center justify-between gap-2">
-                    <Text className="flex-1 font-display text-lg font-black text-slate-900" numberOfLines={1}>{item.otherUserName}</Text>
+                    <Text className="flex-1 font-display text-lg font-black text-ink" numberOfLines={1}>{item.otherUserName}</Text>
                     <Text className={`font-sans text-sm ${unread ? 'font-bold text-accent' : 'text-slate-500'}`}>{conversationTime(item.lastMessageAt, now)}</Text>
                   </View>
                   <View className="mt-1 flex-row items-center justify-between gap-2">
@@ -831,7 +831,7 @@ export default function MessagesScreen() {
                       </View>
                     )}
                   </View>
-                  <Text className="mt-0.5 font-sans text-xs text-slate-400" numberOfLines={1}>{item.serviceType}</Text>
+                  <Text className="mt-0.5 font-sans text-xs text-ink/65" numberOfLines={1}>{item.serviceType}</Text>
                 </View>
               </TouchableOpacity>
             );

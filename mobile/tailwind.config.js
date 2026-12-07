@@ -15,9 +15,9 @@ module.exports = {
         "accent-light": "#6B4FF0",
         // Neutral, editorial surfaces keep the app crisp while purple remains
         // the action color. These match the light cards in the identity intro.
-        canvas: "#F5F5F7",
-        surface: "#FFFFFF",
-        "surface-muted": "#EFEFF2",
+        canvas: "rgb(var(--detail-canvas) / <alpha-value>)",
+        surface: "rgb(var(--detail-surface) / <alpha-value>)",
+        "surface-muted": "rgb(var(--detail-muted) / <alpha-value>)",
         brand: {
           50: "#F0EDFE",
           100: "#DDD5FD",
@@ -31,7 +31,7 @@ module.exports = {
           900: "#150256",
         },
         "brand-lime": "#3906d2",
-        ink: "#17171B",
+        ink: "rgb(var(--detail-ink) / <alpha-value>)",
         "bg-dark": "#0D0A24",
         "card-dark": "#17133A",
         "border-dark": "#2A2456",

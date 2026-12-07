@@ -138,11 +138,11 @@ export default function HistoryScreen() {
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
         <TouchableOpacity
           onPress={() => goBackSafely()}
-          className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-slate-100"
+          className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/10"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
-        <Text className="text-xl font-display font-black text-slate-900">Service History</Text>
+        <Text className="text-xl font-display font-black text-ink">Service History</Text>
       </View>
 
       {isLoading ? (
@@ -152,8 +152,8 @@ export default function HistoryScreen() {
       ) : jobs.length === 0 ? (
         <View className="flex-1 items-center justify-center px-6">
           <ClipboardList size={36} color="#3906D2" style={{ marginBottom: 16 }} />
-          <Text className="text-lg font-display font-black text-slate-700 text-center">No history yet</Text>
-          <Text className="font-sans text-sm text-slate-400 font-medium text-center mt-2">
+          <Text className="text-lg font-display font-black text-ink text-center">No history yet</Text>
+          <Text className="font-sans text-sm text-ink/65 font-medium text-center mt-2">
             Your completed and cancelled jobs will appear here
           </Text>
         </View>
@@ -170,12 +170,12 @@ export default function HistoryScreen() {
               bg: 'bg-slate-50',
             };
             return (
-              <View className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm">
+              <View className="bg-surface rounded-3xl p-5 border border-ink/10 shadow-sm">
                 {/* Top row */}
                 <View className="flex-row items-start justify-between mb-3">
                   <View className="flex-1">
-                    <Text className="text-base font-display font-black text-slate-900">{job.serviceType}</Text>
-                    <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">
+                    <Text className="text-base font-display font-black text-ink">{job.serviceType}</Text>
+                    <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                       #{job.id.slice(-6).toUpperCase()}
                     </Text>
                   </View>
@@ -190,25 +190,25 @@ export default function HistoryScreen() {
                 <View className="gap-2">
                   <View className="flex-row items-center gap-2">
                     <MapPin size={12} color="#94a3b8" />
-                    <Text className="font-sans text-xs text-slate-500 font-medium flex-1" numberOfLines={1}>
+                    <Text className="font-sans text-xs text-ink/65 font-medium flex-1" numberOfLines={1}>
                       {job.location?.address ?? 'Unknown location'}
                     </Text>
                   </View>
                   {job.price != null && (
                     <View className="flex-row items-center gap-2">
-                      <Text className="font-sans text-xs text-slate-400 font-medium">Price:</Text>
-                      <Text className="text-xs font-display font-black text-slate-900">${job.price}</Text>
+                      <Text className="font-sans text-xs text-ink/65 font-medium">Price:</Text>
+                      <Text className="text-xs font-display font-black text-ink">${job.price}</Text>
                     </View>
                   )}
                 </View>
 
                 {/* Cleaner or Customer info */}
                 {profile?.role === 'CUSTOMER' && job.cleanerName && (
-                  <View className="flex-row items-center gap-2 mt-4 pt-4 border-t border-slate-50">
+                  <View className="flex-row items-center gap-2 mt-4 pt-4 border-t border-ink/10">
                     <View className="w-8 h-8 bg-accent/10 rounded-xl items-center justify-center">
                       <Brush size={16} color="#3906D2" />
                     </View>
-                    <Text className="font-sans text-xs font-bold text-slate-700 flex-1">
+                    <Text className="font-sans text-xs font-bold text-ink flex-1">
                       {job.cleanerName}
                     </Text>
                   </View>
@@ -218,7 +218,7 @@ export default function HistoryScreen() {
                   <TouchableOpacity
                     onPress={() => setReportingJob(job)}
                     activeOpacity={0.8}
-                    className="flex-row items-center justify-center gap-2 mt-4 pt-4 border-t border-slate-50"
+                    className="flex-row items-center justify-center gap-2 mt-4 pt-4 border-t border-ink/10"
                   >
                     <Flag size={13} color="#ef4444" />
                     <Text className="text-xs font-display font-black text-red-500 uppercase tracking-wider">
@@ -260,22 +260,22 @@ export default function HistoryScreen() {
         {!!reportingJob && <AppDialogHost />}
         <View className="flex-1 justify-center bg-[#150256]/55 px-5">
           <TouchableOpacity className="absolute inset-0" onPress={() => { setReportingJob(null); setReportReason(''); setEvidenceUris([]); }} />
-          <View className="bg-white rounded-[28px] p-6">
+          <View className="bg-surface rounded-[28px] p-6">
             <View className="flex-row items-center justify-between mb-1">
-              <Text className="text-xl font-display font-black text-slate-900">Report an Issue</Text>
+              <Text className="text-xl font-display font-black text-ink">Report an Issue</Text>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close issue report" onPress={() => { setReportingJob(null); setReportReason(''); setEvidenceUris([]); }}>
                 <X size={22} color="#94a3b8" />
               </TouchableOpacity>
             </View>
-            <Text className="font-sans text-xs text-slate-400 font-medium mb-6">
+            <Text className="font-sans text-xs text-ink/65 font-medium mb-6">
               {reportingJob?.serviceType} · #{reportingJob?.id.slice(-6).toUpperCase()}
             </Text>
 
-            <Text className="text-xs font-display font-black text-slate-500 uppercase tracking-widest mb-2">
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-2">
               What went wrong?
             </Text>
             <TextInput
-              className="font-sans border-2 border-slate-100 rounded-2xl px-4 py-4 text-sm font-medium text-slate-900 bg-slate-50 mb-6"
+              className="font-sans border-2 border-ink/10 rounded-2xl px-4 py-4 text-sm font-medium text-ink bg-slate-50 mb-6"
               placeholder="Describe the issue with this job…"
               placeholderTextColor="#94a3b8"
               multiline
@@ -287,11 +287,11 @@ export default function HistoryScreen() {
             />
 
             <View className="mb-5">
-              <Text className="mb-2 font-sans text-xs text-slate-600">Photos you attach are shared with Detail support for this report.</Text>
-              <TouchableOpacity accessibilityRole="button" onPress={chooseEvidence} disabled={isSubmittingReport || evidenceUris.length >= 3} className="self-start flex-row items-center gap-2 rounded-xl border border-slate-200 px-4 py-3">
-                <ImagePlus size={18} color="#3906D2" /><Text className="font-sans text-sm font-bold text-slate-800">Attach photo ({evidenceUris.length}/3)</Text>
+              <Text className="mb-2 font-sans text-xs text-ink/65">Photos you attach are shared with Detail support for this report.</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={chooseEvidence} disabled={isSubmittingReport || evidenceUris.length >= 3} className="self-start flex-row items-center gap-2 rounded-xl border border-ink/10 px-4 py-3">
+                <ImagePlus size={18} color="#3906D2" /><Text className="font-sans text-sm font-bold text-ink">Attach photo ({evidenceUris.length}/3)</Text>
               </TouchableOpacity>
-              {evidenceUris.length > 0 && <View className="mt-3 flex-row gap-3">{evidenceUris.map((uri,index)=><View key={`${uri}-${index}`} className="relative"><Image source={{uri}} className="h-16 w-16 rounded-xl" /><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove evidence photo ${index+1}`} onPress={()=>setEvidenceUris(current=>current.filter((_,position)=>position!==index))} className="absolute -right-2 -top-2 rounded-full bg-white p-1"><X size={14} color="#991b1b" /></TouchableOpacity></View>)}</View>}
+              {evidenceUris.length > 0 && <View className="mt-3 flex-row gap-3">{evidenceUris.map((uri,index)=><View key={`${uri}-${index}`} className="relative"><Image source={{uri}} className="h-16 w-16 rounded-xl" /><TouchableOpacity accessibilityRole="button" accessibilityLabel={`Remove evidence photo ${index+1}`} onPress={()=>setEvidenceUris(current=>current.filter((_,position)=>position!==index))} className="absolute -right-2 -top-2 rounded-full bg-surface p-1"><X size={14} color="#991b1b" /></TouchableOpacity></View>)}</View>}
             </View>
 
             <TouchableOpacity

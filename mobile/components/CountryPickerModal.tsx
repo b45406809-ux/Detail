@@ -59,7 +59,7 @@ export function CountryPickerModal({
       onRequestClose={handleClose}
     >
       <View className="flex-1 items-center justify-center bg-[#150256]/55 px-5">
-      <SafeAreaView className="h-[80%] w-full max-w-[400px] overflow-hidden rounded-[28px] bg-white" edges={[]}>
+      <SafeAreaView className="h-[80%] w-full max-w-[400px] overflow-hidden rounded-[28px] bg-surface" edges={[]}>
         <KeyboardAvoidingView
           className="flex-1"
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}

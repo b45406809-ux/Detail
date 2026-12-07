@@ -1,3 +1,5 @@
+import { isProfileNameValid } from '../../utils/profileName';
+import type { JobChecklist, TransportMode } from '../../types';
 import { appAlert } from '@/components/AppDialog';
 import { callFunction } from '../../services/functions';
 import { mapPoint } from '@/utils/mapPoint';
@@ -95,6 +97,8 @@ export default function CreateBookingScreen() {
   const [stepIndex, setStepIndex] = useState(0);
   const [category, setCategory] = useState<ServiceCategory | null>(preselectedCategory ?? null);
 
+  const specialty = category === 'CARPET' || category === 'LAUNDRY';
+  const [specialtyEnabled, setSpecialtyEnabled] = useState(false);
   const [serviceId, setServiceId] = useState('');
   const [selections, setSelections] = useState<Record<string, string[]>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
@@ -208,7 +212,8 @@ export default function CreateBookingScreen() {
   const suppliesFee = 0;
 
   useEffect(() => {
-    callFunction<{}, {suppliesFeeUsd?:number;bookingEnabled?:boolean;instantBookingEnabled?:boolean}>('getBetaConfig',{}).then(value=>{
+    callFunction<{}, {suppliesFeeUsd?:number;bookingEnabled?:boolean;instantBookingEnabled?:boolean;specialtyServicesEnabled?:boolean}>('getBetaConfig',{}).then(value=>{
+      setSpecialtyEnabled(value.specialtyServicesEnabled===true);
       setBookingEnabled(value.bookingEnabled===true);
       setInstantBookingEnabled(value.instantBookingEnabled===true);
       setBookingConfigStatus('ready');
@@ -331,6 +336,11 @@ export default function CreateBookingScreen() {
         return !!category;
       case 'CHECKLIST':
         if (!serviceId || !category) return false;
+        if (specialty) {
+          const quantity = Number(choices.quantity);
+          return Number.isInteger(quantity) && quantity >= 1 && quantity <= 100 && !!choices.transport
+            && (category === 'LAUNDRY' ? Boolean(selections.tasks?.length) : !!choices.itemType && !!choices.size && !!choices.condition);
+        }
         if (category === 'HOUSE') {
           if (serviceId === 'SPECIFIC_ROOM') return !!choices.areaSize && ((selections.rooms?.length ?? 0) > 0 || (selections.parts?.length ?? 0) > 0);
           return !!choices.propertyType && !!choices.propertySize && !!choices.bedrooms && !!choices.bathrooms && !!choices.condition;
@@ -362,13 +372,23 @@ export default function CreateBookingScreen() {
       return;
     }
     if(!bookingEnabled){
-      appAlert('Bookings are not open in your area yet','Your booking details have not been submitted. Join the Detail waitlist for an update when bookings open in your area.');
+      appAlert('Bookings are not open in your area yet','Your booking details have not been submitted. Check back for availability in your area.');
       return;
     }
     if (!user || !category) return;
+    if (!isProfileNameValid(profile?.displayName ?? '')) {
+      appAlert('Confirm your name', 'Enter the name you use in real life before booking.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Edit name', onPress: () => router.push('/(auth)/create-profile?edit=name') },
+      ]);
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const checklist: HouseChecklist | CarChecklist = category === 'HOUSE'
+      const checklist: JobChecklist = specialty
+        ? { category, quantity: Number(choices.quantity), tasks: selections.tasks ?? [],
+            transport: choices.transport as TransportMode, itemType: choices.itemType, size: choices.size, condition: choices.condition }
+        : category === 'HOUSE'
         ? { category: 'HOUSE', packageId: serviceId, selections, choices, areas: selections.areas ?? [], cleaningTypes: [serviceId], condition: choices.condition as HouseChecklist['condition'], addOns: selections.additions ?? [] }
         : { category: 'CAR', packageId: serviceId, selections, choices, vehicleType: choices.vehicleType, cleaningTypes: [serviceId], condition: choices.condition as CarChecklist['condition'], exteriorServices: selections.exterior ?? [], interiorServices: selections.interior ?? [], deepServices: selections.deep ?? [] };
 
@@ -456,11 +476,11 @@ export default function CreateBookingScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       <Modal visible={showCamera} animationType="slide" onRequestClose={()=>setShowCamera(false)}>
         <View className="flex-1 bg-black"><ExpoCamera.CameraView ref={cameraRef} style={{flex:1}} facing="back" onCameraReady={()=>setCameraReady(true)} onMountError={()=>{setCameraReady(false);appAlert('Camera unavailable','The camera could not start. Close other apps using the camera, check permissions, or choose a photo from your library.');setShowCamera(false);}} />
           <View className="absolute top-14 left-5 right-5 flex-row justify-between"><TouchableOpacity onPress={()=>setShowCamera(false)} className="h-11 w-11 rounded-full bg-black/50 items-center justify-center"><X size={22} color="white"/></TouchableOpacity><Text className="font-display font-black text-white mt-3">Booking photo</Text><View className="w-11"/></View>
-          <View className="absolute bottom-12 left-0 right-0 items-center"><TouchableOpacity accessibilityRole="button" accessibilityLabel="Take booking photo" disabled={!cameraReady||takingPhoto} onPress={()=>void captureBookingPhoto()} className={`h-20 w-20 rounded-full border-4 border-white items-center justify-center ${cameraReady?'bg-white/20':'bg-white/5'}`}>{takingPhoto?<ActivityIndicator color="white"/>:<View className="h-14 w-14 rounded-full bg-white"/>}</TouchableOpacity><Text className="font-sans text-white mt-3">{cameraReady?'Tap to take photo':'Starting camera…'}</Text></View>
+          <View className="absolute bottom-12 left-0 right-0 items-center"><TouchableOpacity accessibilityRole="button" accessibilityLabel="Take booking photo" disabled={!cameraReady||takingPhoto} onPress={()=>void captureBookingPhoto()} className={`h-20 w-20 rounded-full border-4 border-white items-center justify-center ${cameraReady?'bg-white/20':'bg-white/5'}`}>{takingPhoto?<ActivityIndicator color="white"/>:<View className="h-14 w-14 rounded-full bg-surface"/>}</TouchableOpacity><Text className="font-sans text-white mt-3">{cameraReady?'Tap to take photo':'Starting camera…'}</Text></View>
         </View>
       </Modal>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
@@ -470,7 +490,7 @@ export default function CreateBookingScreen() {
           </TouchableOpacity>
           <View className="flex-1">
             <Text className="text-base font-sans-bold text-ink">
-              {step === 'CATEGORY' ? 'Book a cleaner' : `Book ${category === 'CAR' ? 'Car' : 'House'} Cleaning`}
+              {step === 'CATEGORY' ? 'Book a cleaner' : `Book ${category === 'CAR' ? 'Car' : category === 'CARPET' ? 'Carpet' : category === 'LAUNDRY' ? 'Laundry' : 'House'}${category === 'LAUNDRY' ? '' : ' Cleaning'}`}
             </Text>
             <Text className="font-sans text-xs text-ink/50">
               {directCleanerId ? `Request to ${directCleanerName || 'your cleaner'} · ` : ''}Step {stepIndex + 1} of {STEPS.length}
@@ -494,17 +514,21 @@ export default function CreateBookingScreen() {
                   [
                     { id: 'HOUSE' as const, label: 'House Cleaning', desc: 'Homes, apartments & offices', icon: HomeIcon },
                     { id: 'CAR' as const, label: 'Car Cleaning', desc: 'Interior, exterior & full detail', icon: Car },
+                    ...(specialtyEnabled ? [
+                      { id: 'LAUNDRY' as const, label: 'Laundry', desc: 'Washing, drying, folding and ironing', icon: HomeIcon },
+                      { id: 'CARPET' as const, label: 'Carpet Cleaning', desc: 'Fitted carpets and removable rugs', icon: HomeIcon },
+                    ] : []),
                   ]
                 ).map(({ id, label, desc, icon: Icon }) => (
                   <TouchableOpacity
                     key={id}
-                    onPress={() => { setCategory(id); setServiceId(''); resetDetails(); }}
+                    onPress={() => { setCategory(id); setServiceId(id === 'LAUNDRY' || id === 'CARPET' ? id : ''); resetDetails(); if (id === 'LAUNDRY' || id === 'CARPET') setBookingMode('SCHEDULED'); }}
                     activeOpacity={0.85}
                     className={`flex-row items-center gap-4 p-5 rounded-3xl border-2 ${
-                      category === id ? 'border-accent bg-white' : 'border-transparent bg-ink/5'
+                      category === id ? 'border-accent bg-surface' : 'border-transparent bg-ink/5'
                     }`}
                   >
-                    <View className={`w-14 h-14 rounded-2xl items-center justify-center ${category === id ? 'bg-accent' : 'bg-white border border-ink/10'}`}>
+                    <View className={`w-14 h-14 rounded-2xl items-center justify-center ${category === id ? 'bg-accent' : 'bg-surface border border-ink/10'}`}>
                       <Icon size={26} color={category === id ? '#fff' : '#150256'} />
                     </View>
                     <View className="flex-1">
@@ -515,12 +539,33 @@ export default function CreateBookingScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-              {instantBookingEnabled && !directCleanerId && <TouchableOpacity onPress={() => setBookingMode(bookingMode === 'INSTANT' ? 'SCHEDULED' : 'INSTANT')} className="p-4 rounded-2xl border-2 border-accent mt-6"><Text className="font-sans-bold text-ink">{bookingMode === 'INSTANT' ? 'Book now selected' : 'Book now'}</Text><Text className="font-sans text-xs text-ink/50 mt-1">Find an available nearby cleaner at the listed starting price.</Text></TouchableOpacity>}
+              {instantBookingEnabled && !specialty && !directCleanerId && <TouchableOpacity onPress={() => setBookingMode(bookingMode === 'INSTANT' ? 'SCHEDULED' : 'INSTANT')} className="p-4 rounded-2xl border-2 border-accent mt-6"><Text className="font-sans-bold text-ink">{bookingMode === 'INSTANT' ? 'Book now selected' : 'Book now'}</Text><Text className="font-sans text-xs text-ink/50 mt-1">Find an available nearby cleaner at the listed starting price.</Text></TouchableOpacity>}
             </View>
           )}
 
           {step === 'CHECKLIST' && category && (
-            <ServiceChecklist category={category} serviceId={serviceId} setServiceId={(value) => { setServiceId(value); resetDetails(); }} selections={selections} setGroup={setGroup} toggleGroup={toggleGroup} choices={choices} setChoice={setChoice} />
+            specialty ? <View className="gap-3">
+              <Text className="font-display text-ink">{category === 'LAUNDRY' ? 'Number of loads' : 'Number of carpets or rugs'}</Text>
+              <TextInput accessibilityLabel="Quantity" placeholder="1" keyboardType="number-pad" value={choices.quantity ?? ''}
+                onChangeText={value => setChoice('quantity', value)} className="rounded-xl border border-ink/15 p-3 text-ink" />
+              {category === 'LAUNDRY' ? <MultiSelectGroup title="Tasks" options={['Wash','Dry','Fold','Iron']} selected={selections.tasks ?? []} onToggle={value => toggleGroup('tasks',value)} onSelectAll={values => setGroup('tasks',values)} /> :
+                <>
+                  {Object.entries({itemType:['Fitted carpet','Removable rug'],size:['Small','Medium','Large'],condition:['Light','Normal','Heavy']}).map(([field,values]) =>
+                    <View key={field} className="flex-row flex-wrap gap-2">{values.map(value =>
+                      <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{selected:choices[field]===value}}
+                        className={`p-3 rounded-xl ${choices[field]===value ? 'bg-accent' : 'bg-surface-muted'}`}
+                        onPress={() => {setChoice(field,value); if(value==='Fitted carpet')setChoice('transport','ON_SITE');}}>
+                        <Text className={choices[field]===value ? 'text-white' : 'text-ink'}>{value}</Text>
+                      </TouchableOpacity>)}</View>)}
+                </>}
+              <Text className="font-display text-ink">Transport</Text>
+              {(Object.keys(Catalog.TRANSPORT_LABELS) as TransportMode[]).filter(mode => choices.itemType !== 'Fitted carpet' || mode === 'ON_SITE').map(mode =>
+                <TouchableOpacity key={mode} accessibilityRole="button" accessibilityState={{selected:choices.transport===mode}}
+                  className={`p-3 rounded-xl ${choices.transport===mode ? 'bg-accent' : 'bg-surface-muted'}`}
+                  onPress={() => setChoice('transport',mode)}>
+                  <Text className={choices.transport===mode ? 'text-white' : 'text-ink'}>{Catalog.TRANSPORT_LABELS[mode]}</Text>
+                </TouchableOpacity>)}
+            </View> : <ServiceChecklist category={category} serviceId={serviceId} setServiceId={(value) => { setServiceId(value); resetDetails(); }} selections={selections} setGroup={setGroup} toggleGroup={toggleGroup} choices={choices} setChoice={setChoice} />
           )}
 
           {step === 'DETAILS' && (
@@ -579,7 +624,7 @@ export default function CreateBookingScreen() {
                     onPress={() => pickPhoto(true)}
                     disabled={isUploadingPhoto}
                     activeOpacity={0.8}
-                    className="flex-1 py-3.5 px-4 rounded-2xl border border-dashed border-ink/20 bg-white flex-row items-center justify-center gap-2"
+                    className="flex-1 py-3.5 px-4 rounded-2xl border border-dashed border-ink/20 bg-surface flex-row items-center justify-center gap-2"
                   >
                     {isUploadingPhoto ? (
                       <ActivityIndicator color="#3906D2" size="small" />
@@ -595,7 +640,7 @@ export default function CreateBookingScreen() {
                     onPress={() => pickPhoto(false)}
                     disabled={isUploadingPhoto}
                     activeOpacity={0.8}
-                    className="flex-1 py-3.5 px-4 rounded-2xl border border-dashed border-ink/20 bg-white flex-row items-center justify-center gap-2"
+                    className="flex-1 py-3.5 px-4 rounded-2xl border border-dashed border-ink/20 bg-surface flex-row items-center justify-center gap-2"
                   >
                     {isUploadingPhoto ? (
                       <ActivityIndicator color="#3906D2" size="small" />
@@ -621,7 +666,7 @@ export default function CreateBookingScreen() {
               {category==='CAR'&&carServiceMode==='VISIT_WASH'?<>
                 <Text className="text-sm font-display font-black text-ink mt-4 mb-2">Find a wash near</Text>
                 <View className="mb-3"><TextInput className="font-sans rounded-2xl px-4 py-4 text-sm text-ink bg-ink/5" placeholder="Enter a town or area to search…" placeholderTextColor="#9C94C4" value={address} onChangeText={editBookingAddress} /></View>
-                {addressSuggestions.length>0&&<View className="mb-3 rounded-2xl border border-ink/10 bg-white">{addressSuggestions.map(item=><TouchableOpacity key={item.id} onPress={() => selectAddressSuggestion(item)} className="px-4 py-3 border-b border-ink/5"><Text className="font-sans text-sm text-ink">{item.label}</Text></TouchableOpacity>)}</View>}
+                {addressSuggestions.length>0&&<View className="mb-3 rounded-2xl border border-ink/10 bg-surface">{addressSuggestions.map(item=><TouchableOpacity key={item.id} onPress={() => selectAddressSuggestion(item)} className="px-4 py-3 border-b border-ink/5"><Text className="font-sans text-sm text-ink">{item.label}</Text></TouchableOpacity>)}</View>}
                 <TouchableOpacity onPress={useCurrentLocation} disabled={isFetchingLocation} className="flex-row items-center gap-3 bg-accent/10 border border-accent/20 rounded-2xl px-4 py-3 mb-4">{isFetchingLocation?<ActivityIndicator size="small" color="#3906D2"/>:<MapPin size={18} color="#3906D2"/>}<Text className="text-sm font-display font-black text-accent">{isFetchingLocation?'Finding your area…':'Use my current area'}</Text></TouchableOpacity>
                 <View className="flex-row items-center justify-between mb-2"><Text className="font-display font-black text-ink">Choose on the map</Text><TouchableOpacity onPress={()=>setShowWashMap(value=>!value)} accessibilityRole="button"><Text className="font-display font-black text-accent">{showWashMap?'Hide map':'Select on map'}</Text></TouchableOpacity></View>
                 {showWashMap&&<View className="mb-4 overflow-hidden rounded-3xl border border-ink/10 bg-ink/5" style={{height:420}}>
@@ -632,8 +677,8 @@ export default function CreateBookingScreen() {
                   </Mapbox.MapView>:<View className="flex-1 items-center justify-center p-5"><MapPin size={26} color="#3906D2"/><Text className="font-sans text-sm text-ink/60 text-center mt-2">Map view is unavailable on this device. Choose a wash from the list below.</Text></View>}
                   <View pointerEvents="none" className="absolute top-3 left-3 right-3 rounded-2xl bg-white/95 px-3 py-2"><Text className="font-display font-black text-ink">Tap a car-wash pin to view and select it</Text><Text className="font-sans text-xs text-ink/55 mt-0.5">Tap another area on the map to search nearby.</Text></View>
                 </View>}
-                {selectedWashSiteId&&washSites.find(site=>site.id===selectedWashSiteId)&&<View className="rounded-2xl border border-accent/25 bg-accent/5 p-4 mb-4"><View className="flex-row items-start gap-3"><View className="w-10 h-10 rounded-xl bg-white items-center justify-center"><Car size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-accent">Selected car wash</Text><Text className="font-display font-black text-ink mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.name}</Text><Text className="font-sans text-sm text-ink/60 mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.address}</Text></View><Check size={18} color="#3906D2"/></View></View>}
-                {selectedWashSiteId&&<View className="mb-4"><Text className="font-display font-black text-ink mb-1">When will you get there?</Text><Text className="font-sans text-xs text-ink/50 mb-2">The car wash will be ready for you at this time.</Text><View className="flex-row gap-2">{[15,30,45,60].map(minutes=><TouchableOpacity key={minutes} accessibilityRole="button" accessibilityState={{selected:washArrivalMinutes===minutes}} testID={`wash-arrival-${minutes}`} onPress={()=>setWashArrivalMinutes(minutes)} className={`flex-1 py-3 rounded-xl items-center border-2 ${washArrivalMinutes===minutes?'bg-accent border-accent':'bg-white border-ink/10'}`}><Text className={`text-xs font-black ${washArrivalMinutes===minutes?'text-white':'text-ink/60'}`}>{minutes} min</Text></TouchableOpacity>)}</View></View>}
+                {selectedWashSiteId&&washSites.find(site=>site.id===selectedWashSiteId)&&<View className="rounded-2xl border border-accent/25 bg-accent/5 p-4 mb-4"><View className="flex-row items-start gap-3"><View className="w-10 h-10 rounded-xl bg-surface items-center justify-center"><Car size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-accent">Selected car wash</Text><Text className="font-display font-black text-ink mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.name}</Text><Text className="font-sans text-sm text-ink/60 mt-1">{washSites.find(site=>site.id===selectedWashSiteId)?.address}</Text></View><Check size={18} color="#3906D2"/></View></View>}
+                {selectedWashSiteId&&<View className="mb-4"><Text className="font-display font-black text-ink mb-1">When will you get there?</Text><Text className="font-sans text-xs text-ink/50 mb-2">The car wash will be ready for you at this time.</Text><View className="flex-row gap-2">{[15,30,45,60].map(minutes=><TouchableOpacity key={minutes} accessibilityRole="button" accessibilityState={{selected:washArrivalMinutes===minutes}} testID={`wash-arrival-${minutes}`} onPress={()=>setWashArrivalMinutes(minutes)} className={`flex-1 py-3 rounded-xl items-center border-2 ${washArrivalMinutes===minutes?'bg-accent border-accent':'bg-surface border-ink/10'}`}><Text className={`text-xs font-black ${washArrivalMinutes===minutes?'text-white':'text-ink/60'}`}>{minutes} min</Text></TouchableOpacity>)}</View></View>}
                 <Text className="font-display font-black text-ink mb-2">Available car washes {washSites.length>0?`(${washSites.length})`:''}</Text>
                 {loadingWashSites?<ActivityIndicator color="#3906D2"/>:washSites.length===0?<Text className="font-sans text-sm text-ink/50 py-3">No published washes found nearby. Search another area or choose a cleaner to come to you.</Text>:washSites.map(site=><TouchableOpacity key={site.id} onPress={()=>{setSelectedWashSiteId(site.id);setShowWashMap(true);}} className={`rounded-2xl border-2 p-4 mb-2 ${selectedWashSiteId===site.id?'border-accent bg-accent/5':'border-ink/10 bg-white'}`}><View className="flex-row items-start gap-3"><View className="w-10 h-10 bg-accent/10 rounded-xl items-center justify-center"><Car size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{site.name}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{site.address}</Text></View>{selectedWashSiteId===site.id&&<Check size={18} color="#3906D2"/>}</View></TouchableOpacity>)}
                 <Text className="font-sans text-xs text-ink/45 mt-2">The selected wash’s published address becomes the booking destination and is shared with its cleaner.</Text>
@@ -659,7 +704,7 @@ export default function CreateBookingScreen() {
                 </View>
               </View>
 
-              {addressSuggestions.length > 0 && <View className="mb-4 rounded-2xl border border-ink/10 bg-white">{addressSuggestions.map(item => <TouchableOpacity key={item.id} onPress={() => selectAddressSuggestion(item)} className="px-4 py-3 border-b border-ink/5"><Text className="font-sans text-sm text-ink">{item.label}</Text></TouchableOpacity>)}</View>}
+              {addressSuggestions.length > 0 && <View className="mb-4 rounded-2xl border border-ink/10 bg-surface">{addressSuggestions.map(item => <TouchableOpacity key={item.id} onPress={() => selectAddressSuggestion(item)} className="px-4 py-3 border-b border-ink/5"><Text className="font-sans text-sm text-ink">{item.label}</Text></TouchableOpacity>)}</View>}
               {coordinates && (
                 <View className="mb-3 flex-row items-center justify-between">
                   <Text className="flex-1 font-sans text-xs text-ink/60">
@@ -732,7 +777,7 @@ export default function CreateBookingScreen() {
               {bookingMode==='INSTANT'?<>
                 <Text className="text-2xl font-display font-black text-ink mb-2">Confirm your price</Text>
                 <Text className="font-sans text-sm text-ink/50 mb-5">Book Now uses the listed starting price. A cleaner can accept or decline. If accepted, arrange payment directly with them.</Text>
-                <View className="rounded-2xl border border-ink/10 bg-white p-4 gap-2"><Text className="font-sans text-sm text-ink">{serviceLabel()} starting price: ${Number(Catalog.SERVICE_PACKAGES[category!].find(item=>item.id===serviceId)?.price.replace('$','')??0).toFixed(2)}</Text><Text className="font-display font-black text-lg text-ink">Total: ${(Number(Catalog.SERVICE_PACKAGES[category!].find(item=>item.id===serviceId)?.price.replace('$','')??0)+(suppliesRequired?suppliesFee:0)).toFixed(2)}</Text></View>
+                <View className="rounded-2xl border border-ink/10 bg-surface p-4 gap-2"><Text className="font-sans text-sm text-ink">{serviceLabel()} starting price: ${Number(Catalog.SERVICE_PACKAGES[category!].find(item=>item.id===serviceId)?.price.replace('$','')??0).toFixed(2)}</Text><Text className="font-display font-black text-lg text-ink">Total: ${(Number(Catalog.SERVICE_PACKAGES[category!].find(item=>item.id===serviceId)?.price.replace('$','')??0)+(suppliesRequired?suppliesFee:0)).toFixed(2)}</Text></View>
               </>:<>
               <Text className="text-2xl font-display font-black text-ink mb-1">Set your budget</Text>
               
@@ -807,7 +852,7 @@ export default function CreateBookingScreen() {
                     <Text className="text-xs font-display font-black text-ink/40 uppercase tracking-widest mb-2">
                       Your Target Budget (USD)
                     </Text>
-                    <View className="border-2 border-ink/10 rounded-2xl bg-white px-4 py-3 mb-3">
+                    <View className="border-2 border-ink/10 rounded-2xl bg-surface px-4 py-3 mb-3">
                       <TextInput
                         className="text-2xl font-display font-black text-ink"
                         placeholder="$0"
@@ -845,7 +890,7 @@ export default function CreateBookingScreen() {
               <View className="bg-ink/[0.03] rounded-3xl p-5 border border-ink/10 gap-3">
                 <Text className="text-xs font-display font-black text-ink/40 uppercase tracking-widest">Review Request</Text>
                 <SummaryRow label="Service" value={serviceLabel()} />
-                <SummaryRow label={category === 'HOUSE' ? 'Property' : 'Vehicle'} value={choices.propertyType || choices.vehicleType || 'Details added in checklist'} />
+                {specialty ? <SummaryRow label="Transport" value={Catalog.TRANSPORT_LABELS[choices.transport as TransportMode] || 'Choose transport'} /> : <SummaryRow label={category === 'HOUSE' ? 'Property' : 'Vehicle'} value={choices.propertyType || choices.vehicleType || 'Details added in checklist'} />}
                 <SummaryRow
                   label="Budget"
                   value={budgetOption === 'NOT_SURE' ? 'Open to cleaner bids' : budget ? `$${budget}` : 'Not set'}
@@ -868,7 +913,7 @@ export default function CreateBookingScreen() {
           )}
         </ScrollView>
 
-        <View className="px-5 pb-8 pt-4 border-t border-ink/5 bg-white">
+        <View className="px-5 pb-8 pt-4 border-t border-ink/5 bg-surface">
           <TouchableOpacity
             onPress={step === 'BUDGET' ? handleSubmit : goNext}
             testID="booking-next"

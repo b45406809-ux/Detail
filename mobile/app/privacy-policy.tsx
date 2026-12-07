@@ -53,28 +53,28 @@ const SECTIONS = [
 
 export default function PrivacyPolicyScreen() {
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-slate-100">
+    <SafeAreaView className="flex-1 bg-surface">
+      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-ink/10">
         <TouchableOpacity
           onPress={() => goBackSafely()}
           className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
-        <Text className="text-xl font-display font-black text-slate-900">Privacy Policy</Text>
+        <Text className="text-xl font-display font-black text-ink">Privacy Policy</Text>
       </View>
 
       <ScrollView contentContainerClassName="px-5 pt-6 pb-16" showsVerticalScrollIndicator={false}>
-        <Text className="font-sans text-xs text-slate-400 font-medium mb-6">
+        <Text className="font-sans text-xs text-ink/65 font-medium mb-6">
           Last updated: 4 December 2026
         </Text>
-        <Text className="font-sans text-[15px] leading-6 text-slate-600 mb-6">
+        <Text className="font-sans text-[15px] leading-6 text-ink/65 mb-6">
           Catalyst Labs (PRIVATE) Limited operates Detail: Cleaning Services. This policy explains how we handle your information.
         </Text>
         {SECTIONS.map(({ title, body }) => (
           <View key={title} className="mb-6">
-            <Text className="text-base font-display font-black text-slate-900 mb-2">{title}</Text>
-            <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed">{body}</Text>
+            <Text className="text-base font-display font-black text-ink mb-2">{title}</Text>
+            <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed">{body}</Text>
           </View>
         ))}
         <TouchableOpacity

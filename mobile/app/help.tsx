@@ -57,10 +57,10 @@ function FAQItem({ q, a }: { q: string; a: string }) {
     <TouchableOpacity
       onPress={() => setExpanded((v) => !v)}
       activeOpacity={0.8}
-      className="bg-white rounded-3xl px-5 py-4 border border-slate-100"
+      className="bg-surface rounded-3xl px-5 py-4 border border-ink/10"
     >
       <View className="flex-row items-center justify-between gap-3">
-        <Text className="flex-1 text-sm font-display font-black text-slate-900 leading-snug">{q}</Text>
+        <Text className="flex-1 text-sm font-display font-black text-ink leading-snug">{q}</Text>
         {expanded ? (
           <ChevronUp size={18} color="#94a3b8" />
         ) : (
@@ -68,7 +68,7 @@ function FAQItem({ q, a }: { q: string; a: string }) {
         )}
       </View>
       {expanded && (
-        <Text className="font-sans text-sm text-slate-500 font-medium leading-relaxed mt-3">{a}</Text>
+        <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed mt-3">{a}</Text>
       )}
     </TouchableOpacity>
   );
@@ -91,13 +91,13 @@ export default function HelpScreen() {
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
         <TouchableOpacity
           onPress={() => goBackSafely()}
-          className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-slate-100"
+          className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/10"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
         <View className="flex-1">
-          <Text className="text-xl font-display font-black text-slate-900">Help & Support</Text>
-          <Text className="font-sans text-xs text-slate-400 font-medium">FAQs and contact options</Text>
+          <Text className="text-xl font-display font-black text-ink">Help & Support</Text>
+          <Text className="font-sans text-xs text-ink/65 font-medium">FAQs and contact options</Text>
         </View>
       </View>
 
@@ -109,48 +109,48 @@ export default function HelpScreen() {
         <View className="flex-row gap-3 mx-5 mb-6">
           <TouchableOpacity
             onPress={openEmail}
-            className="flex-1 bg-white rounded-3xl p-4 items-center gap-2 border border-slate-100"
+            className="flex-1 bg-surface rounded-3xl p-4 items-center gap-2 border border-ink/10"
             activeOpacity={0.8}
           >
             <View className="w-12 h-12 bg-accent/10 rounded-2xl items-center justify-center">
               <Mail size={22} color="#3906d2" />
             </View>
-            <Text className="text-xs font-display font-black text-slate-900 uppercase tracking-wider">
+            <Text className="text-xs font-display font-black text-ink uppercase tracking-wider">
               Email Us
             </Text>
-            <Text className="font-sans text-[10px] text-slate-400 font-medium text-center">
+            <Text className="font-sans text-[10px] text-ink/65 font-medium text-center">
               {SUPPORT_EMAIL}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => setShowTicket(value => !value)}
-            className="flex-1 bg-white rounded-3xl p-4 items-center gap-2 border border-slate-100"
+            className="flex-1 bg-surface rounded-3xl p-4 items-center gap-2 border border-ink/10"
             activeOpacity={0.8}
           >
             <View className="w-12 h-12 bg-emerald-50 rounded-2xl items-center justify-center">
               <MessageCircle size={22} color="#10b981" />
             </View>
-            <Text className="text-xs font-display font-black text-slate-900 uppercase tracking-wider">
+            <Text className="text-xs font-display font-black text-ink uppercase tracking-wider">
               Contact Support
             </Text>
-            <Text className="font-sans text-[10px] text-slate-400 font-medium text-center">
+            <Text className="font-sans text-[10px] text-ink/65 font-medium text-center">
               Send a support request
             </Text>
           </TouchableOpacity>
         </View>
 
-        {showTicket && <View className="mx-5 mb-6 rounded-3xl border border-slate-100 bg-white p-5 gap-3">
-          <Text className="font-display text-base font-black text-slate-900">Send Detail a message</Text><Text className="font-sans text-sm text-slate-500">Your request goes to the Detail support team’s dashboard. You can follow it under View my support requests.</Text>
-          <TextInput value={subject} onChangeText={setSubject} placeholder="What do you need help with?" maxLength={160} className="rounded-2xl border border-slate-200 px-4 py-3 font-sans text-sm" />
-          <TextInput value={description} onChangeText={setDescription} placeholder="Describe the issue. Include a booking ID if relevant." maxLength={3000} multiline textAlignVertical="top" className="min-h-28 rounded-2xl border border-slate-200 px-4 py-3 font-sans text-sm" />
+        {showTicket && <View className="mx-5 mb-6 rounded-3xl border border-ink/10 bg-surface p-5 gap-3">
+          <Text className="font-display text-base font-black text-ink">Send Detail a message</Text><Text className="font-sans text-sm text-ink/65">Your request goes to the Detail support team’s dashboard. You can follow it under View my support requests.</Text>
+          <TextInput value={subject} onChangeText={setSubject} placeholder="What do you need help with?" maxLength={160} className="rounded-2xl border border-ink/10 px-4 py-3 font-sans text-sm" />
+          <TextInput value={description} onChangeText={setDescription} placeholder="Describe the issue. Include a booking ID if relevant." maxLength={3000} multiline textAlignVertical="top" className="min-h-28 rounded-2xl border border-ink/10 px-4 py-3 font-sans text-sm" />
           <TouchableOpacity disabled={sending} onPress={async()=>{setSending(true);try{await callFunction('createSupportTicket',{subject,description});setSubject('');setDescription('');setShowTicket(false);appAlert('Message sent','Your support request has been sent to Detail.');}catch(error:any){appAlert('Could not send message',error.message||'Please try again.');}finally{setSending(false);}}} className="items-center rounded-2xl bg-accent py-4">{sending?<ActivityIndicator color="white"/>:<Text className="font-display font-black text-white">Send support request</Text>}</TouchableOpacity>
         </View>}
 
         <TouchableOpacity onPress={() => router.push('/support')} className="mx-5 mb-6 rounded-2xl bg-accent/10 py-3.5"><Text className="text-center font-display text-sm font-black text-accent">View my support requests</Text></TouchableOpacity>
 
         {/* FAQ list */}
-        <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest px-5 mb-3">
+        <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest px-5 mb-3">
           Frequently Asked Questions
         </Text>
         <View className="px-5 gap-3">
@@ -160,11 +160,11 @@ export default function HelpScreen() {
         </View>
 
         {/* Response time note */}
-        <View className="mx-5 mt-6 bg-white rounded-3xl p-4 border border-slate-100">
-          <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-1">
+        <View className="mx-5 mt-6 bg-surface rounded-3xl p-4 border border-ink/10">
+          <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-1">
             Response Times
           </Text>
-          <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed">
+          <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed">
             Email: support@detailapp.co.zw{'\n'}WhatsApp: +263 71 488 5936{'\n'}We do not offer live chat. Response times vary.
           </Text>
         </View>

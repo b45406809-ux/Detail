@@ -1,5 +1,5 @@
 import { appAlert } from '@/components/AppDialog';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,36 +11,46 @@ import {
   ActivityIndicator,
 
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, Briefcase, ChevronRight } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
-import { auth, db, setDoc, doc, serverTimestamp } from '../../services/supabase';
+import { db, setDoc, doc, serverTimestamp } from '../../services/supabase';
 import { GlassCard } from '../../components/glass';
+
+import { isProfileNameValid, normalizeProfileName } from '../../utils/profileName';
 
 type Role = 'CUSTOMER' | 'CLEANER';
 
 export default function CreateProfileScreen() {
-  const { user, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile, updateProfile } = useAuth();
+  const { edit } = useLocalSearchParams<{ edit?: string }>();
+  const accountName = edit ? profile?.displayName : user?.displayName;
   const [name, setName] = useState('');
+  useEffect(() => { if (accountName) setName(current => current || accountName); }, [accountName]);
   const [role, setRole] = useState<Role>('CUSTOMER');
   const [isLoading, setIsLoading] = useState(false);
 
   const handleContinue = async () => {
-    if (!name.trim()) {
-      appAlert('Name required', 'Please enter your full name.');
+    if (!isProfileNameValid(name)) {
+      appAlert('Name required', 'Enter the name you use in real life, without handles or placeholders.');
       return;
     }
     if (!user) return;
 
     setIsLoading(true);
     try {
+      if (edit) {
+        await updateProfile({ displayName: normalizeProfileName(name) });
+        router.replace('/profile');
+        return;
+      }
       await setDoc(
         doc(db, 'users', user.uid),
         {
           uid: user.uid,
           email: user.email ?? '',
-          displayName: name.trim(),
+          displayName: normalizeProfileName(name),
           photoURL: '',
           // Cleaner role is granted only after provider verified identity and
           // the Cleaner Agreement is accepted.
@@ -63,7 +73,7 @@ export default function CreateProfileScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerClassName="flex-grow px-6 pt-8 pb-10" keyboardShouldPersistTaps="handled">
           <View className="flex-row gap-2 mb-8">

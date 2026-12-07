@@ -54,11 +54,11 @@ export default function AccountEmailScreen() {
 
   return (
     <SafeAreaView className="flex-1 bg-canvas">
-      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 bg-white border-b border-slate-100">
+      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 bg-surface border-b border-ink/10">
         <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center" accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
-        <Text className="text-xl font-display font-black text-slate-900">Email address</Text>
+        <Text className="text-xl font-display font-black text-ink">Email address</Text>
       </View>
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerClassName="flex-grow px-5 py-6" keyboardShouldPersistTaps="handled">
@@ -72,7 +72,7 @@ export default function AccountEmailScreen() {
             </Text>
             <Text className="text-xs font-display font-black text-ink/50 uppercase tracking-widest mb-2">Email address</Text>
             <TextInput
-              className="border border-ink/10 rounded-2xl bg-white px-4 py-4 text-base text-ink mb-4"
+              className="border border-ink/10 rounded-2xl bg-surface px-4 py-4 text-base text-ink mb-4"
               value={email}
               onChangeText={setEmail}
               placeholder="you@example.com"

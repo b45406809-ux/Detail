@@ -52,9 +52,9 @@ export default function VerifyEmailScreen() {
     } finally { setBusy(false); }
   };
 
-  return <SafeAreaView className="flex-1 bg-white">
+  return <SafeAreaView className="flex-1 bg-surface">
     <KeyboardAvoidingView className="flex-1 px-6 pt-6" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-      <TouchableOpacity onPress={() => goBackSafely()} className="w-12 h-12 bg-white rounded-2xl items-center justify-center mb-8 border border-ink/10"><ArrowLeft size={20} color="#150256" /></TouchableOpacity>
+      <TouchableOpacity onPress={() => goBackSafely()} className="w-12 h-12 bg-surface rounded-2xl items-center justify-center mb-8 border border-ink/10"><ArrowLeft size={20} color="#150256" /></TouchableOpacity>
       <Text className="text-3xl font-display font-black text-ink tracking-tight mb-2">Check your email</Text>
       <Text className="font-sans text-base text-ink/50 font-medium mb-10">Enter the six-digit code sent to <Text className="font-display font-black text-ink">{email}</Text>.</Text>
       <GlassCard style={{ padding: 20 }}>

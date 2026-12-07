@@ -22,7 +22,7 @@ async function deliver(row:Record<string,any>){
     if(row.provider==='EXPO'){
       const response=await fetch('https://exp.host/--/api/v2/push/send',{method:'POST',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({to:row.destination,...row.payload})});
       const result=await response.json().catch(()=>null);const ticket=Array.isArray(result?.data)?result.data[0]:result?.data;
-      if(!response.ok||ticket?.status==='error'){
+      if(!response.ok||ticket?.status!=='ok'||!ticket.id){
         const message=String(ticket?.message??result?.errors?.[0]?.message??`Expo returned ${response.status}`);
         if(ticket?.details?.error==='DeviceNotRegistered')await admin.from('userpushdevices').delete().eq('userid',row.userid).eq('expopushtoken',row.destination);
         await admin.rpc('finish_notification_delivery',{p_id:row.id,p_success:false,p_error:message,p_receipt_id:null});return;
@@ -118,6 +118,38 @@ async function pollExpoReceipts(){
   }
 }
 
+async function sendBillingReminders() {
+  const apiKey = Deno.env.get('RESEND_API_KEY') || Deno.env.get('EXPO_RESEND_API_KEY');
+  if (!apiKey) return;
+  const { data, error } = await admin.rpc('claim_provider_billing_reminders');
+  if (error) throw error;
+  await Promise.all((data ?? []).map(async (row: Record<string, any>) => {
+    const key = { billing_id: row.billing_id, due_on: row.due_on, recipient: row.recipient };
+    let sent = false;
+    try {
+      const { data: current, error: readError } = await admin.from('provider_billing')
+        .select('due_on,paid,recipients,archived').eq('id',row.billing_id).single();
+      if (readError) throw readError;
+      if (current.archived || current.due_on !== row.due_on || current.paid
+        || !current.recipients.includes(row.recipient)) return;
+      const response = await fetch('https://api.resend.com/emails', {
+        method:'POST', signal:AbortSignal.timeout(10000),
+        headers:{ authorization:`Bearer ${apiKey}`, 'content-type':'application/json',
+          'Idempotency-Key':`billing/${row.billing_id}/${row.due_on}/${row.recipient}` },
+        body:JSON.stringify({from:'Detail Alerts <hello@detailapp.co.zw>',to:[row.recipient],
+          subject:`Payment due soon for ${row.provider}`,
+          text:`${row.provider} has a payment of ${row.currency} ${Number(row.amount).toFixed(2)} due on ${row.due_on}. View API billing in the Detail dashboard.`}),
+      });
+      sent = response.ok;
+    } catch {
+      console.error('Could not send provider payment reminder');
+    }
+    const { error: writeError } = await admin.from('provider_billing_reminders')
+      .update(sent ? {sent_at:new Date().toISOString(),last_error:null} : {last_error:'Email delivery failed. Scheduled to retry.'}).match(key);
+    if (writeError) console.error('Could not record provider reminder result',writeError.code);
+  }));
+}
+
 Deno.serve(async request=>{
   if(request.method!=='POST')return json({error:'POST required.'},405);
   if(request.headers.get('x-scheduler-secret')!==schedulerSecret)return json({error:'Unauthorized.'},401);
@@ -143,5 +175,6 @@ Deno.serve(async request=>{
   const {data:inactivityCount,error:inactivityError}=await admin.rpc('enqueue_inactivity_reminders',{p_limit:50});
   if(inactivityError)console.error('Inactivity reminder enqueue failed',inactivityError.message);
   await pollExpoReceipts().catch(error=>console.error('Expo receipt polling failed',String(error)));
+  await sendBillingReminders().catch(error => console.error('Provider reminders unavailable', String(error?.code ?? 'worker error')));
   return json({claimed:data?.length??0,processed:data?.length??0,campaignsClaimed:campaignJobs?.length??0,uncertainCampaignDeliveries:uncertainCampaignDeliveries??0,inactivityRemindersQueued:inactivityCount??0,expiredRateLimits:expiredRateLimits??0,autoConfirmed:autoConfirmed??0,expiredInstantBookings:expiredMatches??0,staleCleanersOffline:staleCleanersOffline??0});
 });
