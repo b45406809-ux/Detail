@@ -28,7 +28,7 @@ select throws_ok(
 
 select throws_ok(
   $$select public.mark_booking_arrived('cd6506f6-0f60-4b48-963b-cc78783b37b8','a6131e89-42e2-4b3c-b919-8ae8339b469a','arrival-remote-01',-17.7,31.05)$$,
-  'P0001','Move closer to the booking address before recording arrival',
+  'P0001','You are about 11.1 km from the booking location. Move within 500 m to record arrival',
   'arrival outside the geofence is rejected'
 );
 
