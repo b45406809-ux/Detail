@@ -14,35 +14,34 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Check worker secrets
-        id: config
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: |
-          if [ -n "$SUPABASE_URL" ] && [ -n "$CRON_SECRET" ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Set the SUPABASE_URL and CRON_SECRET repository secrets to enable delivery."
-          fi
       - name: Process notification deliveries and Expo receipts
-        if: steps.config.outputs.ready == 'true'
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl --fail-with-body --silent --show-error \
-            --request POST "$SUPABASE_URL/functions/v1/delivery-worker" \
-            --header "x-scheduler-secret: $CRON_SECRET" \
+          set -euo pipefail
+          endpoint="${SUPABASE_URL:-https://${SUPABASE_PROJECT_REF}.supabase.co}"
+          if [ -n "$SUPABASE_DB_PASSWORD" ]; then
+            delivery_secret="$(node -e 'const c=require("node:crypto");process.stdout.write(c.createHmac("sha256",process.env.SUPABASE_DB_PASSWORD).update("detail:notification-delivery:v1").digest("hex"))')"
+          else
+            delivery_secret="$CRON_SECRET"
+          fi
+          test -n "$delivery_secret" || { echo 'Missing notification delivery credentials'; exit 1; }
+          echo "::add-mask::$delivery_secret"
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            --request POST "$endpoint/functions/v1/delivery-worker" \
+            --header "x-scheduler-secret: $delivery_secret" \
             --header "content-type: application/json" \
             --data '{}'
       - name: Reconcile stale Paynow payments
-        if: steps.config.outputs.ready == 'true'
+        if: always()
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$CRON_SECRET" ]; then exit 0; fi
           curl --fail-with-body --silent --show-error --max-time 120 --retry 2 \
             --request POST "$SUPABASE_URL/functions/v1/paynow-reconcile" \
             --header "x-scheduler-secret: $CRON_SECRET" \

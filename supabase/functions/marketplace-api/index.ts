@@ -316,7 +316,7 @@ async function notify(userId: string, payload: Json) {
 /** Run the durable outbox immediately for low-latency booking and safety alerts. The scheduled worker remains the retry path. */
 async function dispatchDeliveriesNow() {
   {
-    const schedulerSecret=Deno.env.get('CRON_SECRET')??'';
+    const schedulerSecret=Deno.env.get('DELIVERY_SCHEDULER_SECRET')||Deno.env.get('CRON_SECRET')||'';
     if(schedulerSecret){
       try{const dispatched=await fetch(`${url}/functions/v1/delivery-worker`,{method:'POST',headers:{'x-scheduler-secret':schedulerSecret,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});if(!dispatched.ok)console.warn('Immediate notification dispatch deferred to scheduler',dispatched.status);}
       catch(error){console.warn('Immediate notification dispatch deferred to scheduler',String(error));}
@@ -845,7 +845,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       });
       if (notificationError) throw notificationError;
       if (notification?.hasDeliveries) {
-        const schedulerSecret = Deno.env.get('CRON_SECRET') ?? '';
+        const schedulerSecret = Deno.env.get('DELIVERY_SCHEDULER_SECRET') || Deno.env.get('CRON_SECRET') || '';
         if (schedulerSecret) {
           try {
             const dispatched = await fetch(`${url}/functions/v1/delivery-worker`, {

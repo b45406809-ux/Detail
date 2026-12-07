@@ -2,8 +2,8 @@ import {createClient} from 'npm:@supabase/supabase-js@2.80.0';
 
 const url=Deno.env.get('SUPABASE_URL')??'';
 const serviceKey=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'';
-const schedulerSecret=Deno.env.get('CRON_SECRET')??'';
-if(!url||!serviceKey||!schedulerSecret)throw new Error('Delivery worker environment is incomplete.');
+const schedulerSecrets = [Deno.env.get('CRON_SECRET'), Deno.env.get('DELIVERY_SCHEDULER_SECRET')].filter(Boolean);
+if(!url||!serviceKey||!schedulerSecrets.length)throw new Error('Delivery worker environment is incomplete.');
 const admin=createClient(url,serviceKey,{auth:{persistSession:false,autoRefreshToken:false}});
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
 
@@ -152,7 +152,7 @@ async function sendBillingReminders() {
 
 Deno.serve(async request=>{
   if(request.method!=='POST')return json({error:'POST required.'},405);
-  if(request.headers.get('x-scheduler-secret')!==schedulerSecret)return json({error:'Unauthorized.'},401);
+  if(!schedulerSecrets.includes(request.headers.get('x-scheduler-secret') ?? ''))return json({error:'Unauthorized.'},401);
   const {data:staleCleanersOffline,error:presenceLeaseError}=await admin.rpc('expire_stale_cleaner_presence',{p_limit:250});
   if(presenceLeaseError)console.error('Cleaner presence lease expiry failed',presenceLeaseError.message);
   const {data:expiredRateLimits,error:rateLimitCleanupError}=await admin.rpc('cleanup_expired_rate_limits',{p_limit:1000});

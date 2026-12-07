@@ -56,6 +56,12 @@ jobs:
           supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
           supabase db push --dry-run
           supabase db push --yes
+          delivery_secret="$(node -e 'const c=require("node:crypto");process.stdout.write(c.createHmac("sha256",process.env.SUPABASE_DB_PASSWORD).update("detail:notification-delivery:v1").digest("hex"))')"
+          echo "::add-mask::$delivery_secret"
+          umask 077
+          printf 'DELIVERY_SCHEDULER_SECRET=%s\n' "$delivery_secret" > "$RUNNER_TEMP/detail-delivery.env"
+          supabase secrets set --env-file "$RUNNER_TEMP/detail-delivery.env" --project-ref "$SUPABASE_PROJECT_REF"
+          rm -f "$RUNNER_TEMP/detail-delivery.env"
           supabase functions deploy marketplace-api --project-ref "$SUPABASE_PROJECT_REF" --use-api
           supabase functions deploy delivery-worker --project-ref "$SUPABASE_PROJECT_REF" --use-api
       - name: Stop local services
