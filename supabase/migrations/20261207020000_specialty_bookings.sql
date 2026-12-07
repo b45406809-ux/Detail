@@ -115,7 +115,8 @@ begin
     or (p_step='returned' and (booking.status<>'IN_PROGRESS' or booking.data#>>'{handoff,received}' is null)) then
     raise exception 'Handoff is unavailable at this stage';
   end if;
-  update public.jobs set data=jsonb_set(data,'{handoff}',
+  update public.jobs set arrivalAt=case when p_step='received' then coalesce(arrivalAt, now()) else arrivalAt end,
+    data=jsonb_set(data,'{handoff}',
     coalesce(data->'handoff','{}'::jsonb)||jsonb_build_object(p_step,now())) where id=p_job_id;
   return true;
 end;
