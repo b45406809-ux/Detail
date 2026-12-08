@@ -14,9 +14,7 @@ const BUNDLE_ID = 'zw.co.detailapp.mobile';
 const VERSION = JSON.parse(readFileSync(new URL('../mobile/app.json', import.meta.url), 'utf8')).expo.version;
 const BUILD_VERSION = VERSION; // CFBundleShortVersionString of the uploaded builds
 // "What's New" text, required for every version after the first.
-const WHATS_NEW = `Car wash visits: choose when you will arrive and get driving directions to the car wash.
-Clearer messages when a booking step cannot be completed.
-Fixes for rescheduling a booking and recording arrival.`;
+const WHATS_NEW = 'Detail stays in light mode while dark mode is being refined. This update also improves booking progress and job notifications.';
 const MODE = ['submit', 'status', 'availability'].includes(process.env.MODE) ? process.env.MODE : 'fill';
 const report = [];
 const note = (ok, text) => { report.push(`${ok ? '✅' : '⚠️'} ${text}`); console.log(`${ok ? 'OK' : 'TODO'}: ${text}`); };

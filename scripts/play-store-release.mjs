@@ -70,7 +70,7 @@ const versionCode = process.env.PROMOTE_VERSION_CODE;
 if (versionCode) {
   await attempt(`Production release of version ${versionCode}`, () => request(`${e}/tracks/production`, 'PUT', JSON.stringify({
     track: 'production',
-    releases: [{ versionCodes: [versionCode], status: 'completed', releaseNotes: [{ language: lang, text: 'First release of Detail: book home and car cleaners near you, compare quotes, chat and follow every job.' }] }],
+    releases: [{ versionCodes: [versionCode], status: 'completed', releaseNotes: [{ language: lang, text: 'Detail stays in light mode while dark mode is being refined. This update also improves booking progress and job notifications.' }] }],
   })));
 }
 
