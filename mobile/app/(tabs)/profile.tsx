@@ -1,4 +1,3 @@
-import { appearanceOptions, useAppearance } from '../../context/AppearanceContext';
 import { showPermissionDenied } from '@/utils/permissionPrompt';
 import { appAlert } from '@/components/AppDialog';
 import React, { useEffect, useRef, useState } from 'react';
@@ -48,7 +47,6 @@ import { StarRating } from '../../components/StarRating';
 import { needsCleanerVerificationTopUp } from '../../utils/cleanerVerification';
 
 export default function ProfileScreen() {
-  const { appearance, setAppearance } = useAppearance();
   const { user, profile, updateProfile, refreshProfile } = useAuth();
   const [notificationsOn, setNotificationsOn] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -455,18 +453,6 @@ export default function ProfileScreen() {
           onPress={() => router.push('/(auth)/create-profile?edit=name')}>
           <Text className="font-display text-ink">Edit name</Text>
         </TouchableOpacity>
-
-        <View className="mx-5 mb-4 rounded-3xl bg-surface p-4">
-          <Text className="font-display text-ink mb-2">Appearance</Text>
-          <View className="flex-row gap-2">
-            {appearanceOptions.map(option => <TouchableOpacity key={option}
-              accessibilityRole="button" accessibilityState={{ selected: option === appearance }}
-              className={`rounded-xl p-3 ${option === appearance ? 'bg-accent' : 'bg-surface-muted'}`}
-              onPress={() => setAppearance(option)}>
-              <Text className={option === appearance ? 'text-white' : 'text-ink'}>{option}</Text>
-            </TouchableOpacity>)}
-          </View>
-        </View>
 
         {hasApprovedCleanerAccount && <TouchableOpacity className="mx-5 mb-4 rounded-3xl bg-surface p-4"
           onPress={() => router.push('/account/services')}>
