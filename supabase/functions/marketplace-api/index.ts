@@ -7,6 +7,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, Delete
 import { getSignedUrl } from 'npm:@aws-sdk/s3-request-presigner@3.840.0';
 import { hasRecentSupabaseAuthentication } from '../_shared/session_auth.ts';
 import { adminStepUpFailure } from '../_shared/admin_step_up.ts';
+import { scopeAdminCleanerRoster } from '../_shared/admin_cleaner_roster.ts';
 import { trustedEdgeIp } from '../_shared/trusted_edge_ip.ts';
 import { isValidScheduledBookingTime } from '../_shared/booking_schedule.ts';
 import { isPaymentGateClosed } from '../_shared/payment_gate.ts';
@@ -1795,7 +1796,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const period=['7d','30d','12m'].includes(input.period)?input.period:'30d';
       const start=new Date(Date.now()-(period==='7d'?7:period==='12m'?365:30)*86400000).toISOString();
       const {data,error}=await admin.rpc('admin_marketplace_metrics',{p_start:start});if(error)throw error;
-      const metrics=[{label:'Bookings today',value:Number(data.bookingsToday??0)},{label:'Upcoming bookings',value:Number(data.upcomingBookings??0)},{label:'Completed jobs',value:Number(data.completedJobs??0)},{label:'Cancelled jobs',value:Number(data.cancelledJobs??0)},{label:'Platform revenue',value:Math.round(Number(data.revenue??0)*100),format:'money'},{label:'Verification fees',value:Math.round(Number(data.verificationRevenue??0)*100),format:'money'},{label:'Commission',value:Math.round(Number(data.commissionRevenue??0)*100),format:'money'},{label:'Completed job value',value:Math.round(Number(data.completedJobValue??0)*100),format:'money'},{label:'Active cleaners',value:Number(data.activeCleaners??0)},{label:'Pending payments',value:Number(data.pendingPayments??0)}];
+      const metrics=[{label:'Bookings today',value:Number(data.bookingsToday??0)},{label:'Upcoming bookings',value:Number(data.upcomingBookings??0)},{label:'Completed jobs',value:Number(data.completedJobs??0)},{label:'Cancelled jobs',value:Number(data.cancelledJobs??0)},{label:'Platform revenue',value:Math.round(Number(data.revenue??0)*100),format:'money'},{label:'Verification fees',value:Math.round(Number(data.verificationRevenue??0)*100),format:'money'},{label:'Commission',value:Math.round(Number(data.commissionRevenue??0)*100),format:'money'},{label:'Completed job value',value:Math.round(Number(data.completedJobValue??0)*100),format:'money'},{label:'Available cleaners',value:Number(data.activeCleaners??0)},{label:'Pending payments',value:Number(data.pendingPayments??0)}];
       const revenue=(Array.isArray(data.revenueSeries)?data.revenueSeries:[]).map((point:Json)=>({...point,amount:Math.round(Number(point.amount??0)*100)}));
       const attention=(Array.isArray(data.attention)?data.attention:[]).map((item:Json)=>({...item,caseId:item.caseId??item.id}));
       return {asOf:new Date().toISOString(),timezone:'Africa/Harare',currency:'USD',metrics,revenue,attention};
@@ -1951,8 +1952,9 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const target=table[module]; if(!target)fail(400,'Unknown dashboard module.');
       const requestedPageSize=Number(input.pageSize??25),pageSize=Number.isFinite(requestedPageSize)?Math.min(100,Math.max(1,Math.floor(requestedPageSize))):25;
       let q=admin.from(target).select('*').order('createdat',{ascending:false}).order('id',{ascending:false}).limit(pageSize+1);
-      if(module==='customers')q=q.eq('role','CUSTOMER'); if(module==='cleaners')q=q.eq('role','CLEANER');
+      if(module==='customers')q=q.eq('role','CUSTOMER');
       const filters=input.filters&&typeof input.filters==='object'?input.filters as Json:{};
+      if(module==='cleaners')scopeAdminCleanerRoster(q,text(filters.Roster,30).toUpperCase());
       const status=text(filters.Status,30).toUpperCase();
       const allowedStatuses:Record<string,string[]>={bookings:['PENDING','CONFIRMED','ASSIGNED','EN_ROUTE','IN_PROGRESS','COMPLETED','CANCELLED'],cleaners:['AVAILABLE','BUSY','OFFLINE'],payments:['INITIATING','PENDING','CAPTURED','AUTHORIZED','ESCROWED','DELIVERED','PAID','DISPUTED','FAILED','REFUNDED'],products:['PENDING','PAID','CANCELLED'],support:['OPEN','URGENT','IN_PROGRESS','RESOLVED','CLOSED'],waitlist:['PENDING','CONFIRMED','UNSUBSCRIBED']};
       if(status&&allowedStatuses[module]?.includes(status))q=q.eq('status',status);
@@ -2002,7 +2004,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const rows=page.map((row:Json)=>{
         if(module==='waitlist')return {id:row.id,participantType:row.participanttype,fullName:row.fullname,email:row.email,phone:row.phone,country:row.country,city:row.city,area:row.area,preferredLanguage:row.preferredlanguage,serviceInterest:row.serviceinterest,marketingEmailPermission:row.marketingemailpermission,status:row.status,createdAt:row.createdat};
         if(module==='customers')return {id:row.id,createdAt:row.createdat,Customer:row.displayname??'Customer',Contact:[row.email,row.phone].filter(Boolean).join(' · '),State:row.isbanned?'SUSPENDED':row.issuspended?'SUSPENDED':'ACTIVE',Joined:row.createdat?new Date(row.createdat).toLocaleDateString('en-US',{timeZone:'Africa/Harare'}):'—'};
-        if(module==='cleaners')return {id:row.id,createdAt:row.createdat,Cleaner:row.displayname??'Cleaner',Verification:row.verificationstatus??'PENDING',Coverage:row.servicearea??'—',Availability:row.status??'OFFLINE',Assignments:row.jobscompleted??0,Rating:row.ratingaverage??0,Earnings:'Restricted'};
+        if(module==='cleaners')return {id:row.id,createdAt:row.createdat,Cleaner:row.displayname??'Cleaner',Mode:row.role==='CLEANER'?'Cleaner':'Customer',canDeactivate:row.role==='CLEANER',Verification:row.verificationstatus??'PENDING',Coverage:row.servicearea??'—',Availability:row.role==='CLEANER'?(row.status??'OFFLINE'):'OFFLINE',Assignments:row.jobscompleted??0,Rating:row.ratingaverage??0,Earnings:'Restricted'};
         if(module==='payments'){const refund=paymentRefunds.get(row.id);return {id:row.id,createdAt:row.createdat,Payment:row.reference??row.id,Booking:row.jobid??'—',Customer:row.customerid??'—',Captured:['ESCROWED','DELIVERED','PAID','DISPUTED','REFUNDED'].includes(row.status)?row.amount:0,Refunded:refund?refund.confirmed:Number(row.data?.refundSummary?.confirmedAmount??0),'Refund request':refund?.latest?`${Number(refund.latest.amount).toFixed(2)} ${refund.latest.status}`:'—','Processor ref':row.reference??'—',Status:row.status};}
         if(module==='bookings')return {id:row.id,createdAt:row.createdat,Booking:row.id,Customer:row.customername??row.customerid??'—',Cleaner:row.cleanername??row.cleanerid??'—',Service:row.servicetype??row.category??'—',Scheduled:row.scheduleddatetime??row.scheduledtime??'—',Status:row.status,Payment:row.paymentstatus??row.paymentmethod??'—'};
         if(module==='support'){
@@ -2068,7 +2070,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         const state=input.state==='ACTIVE'?'ACTIVE':'SUSPENDED';
         const {data:profile,error}=await admin.from('users').select('role').eq('id',userId).maybeSingle();
         if(error)throw error;if(!profile)fail(404,'User account not found.');
-        if(profile.role==='CLEANER' && action!=='change_account_state') {
+        if(action!=='change_account_state') {
+          if(profile.role!=='CLEANER')fail(409,'This account is not currently in Cleaner mode.');
           const {error:updateError}=await admin.from('users').update({issuspended:true,status:'OFFLINE',updatedat:now}).eq('id',userId);if(updateError)throw updateError;
         } else { const {error:updateError}=await admin.from('users').update({isbanned:state==='SUSPENDED',issuspended:state==='SUSPENDED',...(profile.role==='CLEANER'?{status:'OFFLINE'}:{}),updatedat:now}).eq('id',userId);if(updateError)throw updateError;const {error:authError}=await admin.auth.admin.updateUserById(userId,{ban_duration:state==='SUSPENDED'?'876000h':'none'});if(authError)throw authError; }
       } else if(action==='review_didit_kyc') {
