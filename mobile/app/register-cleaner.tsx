@@ -1,3 +1,4 @@
+import { needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
 import { appAlert } from '@/components/AppDialog';
 import { goBackSafely } from '@/utils/navigation';
 // Cleaner registration — collects the identity/verification info required by
@@ -415,10 +416,15 @@ export default function RegisterCleanerScreen() {
               </TouchableOpacity>
             )}
           </View>
-          {!isIdentityVerified && verificationStatus !== 'PENDING' && (
-            <TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="mb-3 self-start py-2">
-              <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
-            </TouchableOpacity>
+          {!isIdentityVerified && verificationStatus !== 'PENDING' && needsCleanerVerificationTopUp(profile) && (
+            <View className="mb-3 self-start">
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="py-2">
+                <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', recheck: '1' } })} className="py-2">
+                <Text className="font-sans-bold text-sm text-accent">Already paid? Check payment</Text>
+              </TouchableOpacity>
+            </View>
           )}
           <Text className="font-sans text-[11px] text-ink/65 font-medium mb-8 leading-relaxed">
             Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.

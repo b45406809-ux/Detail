@@ -13,7 +13,8 @@ export async function reconcileConfirmedWalletTopup(
       !Number.isFinite(amount) || amount <= 0 || amount !== expectedAmount) {
     throw new Error('Paynow returned a different payment reference or amount. No wallet credit was applied.');
   }
-  const status = typeof result.status === 'string' ? result.status.trim().toUpperCase() : '';
+  const reportedStatus = typeof result.status === 'string' ? result.status.trim().toUpperCase() : '';
+  const status = reportedStatus === 'CANCELED' ? 'CANCELLED' : reportedStatus;
   if (!status || !['CREATED','SENT','PENDING','PAID','AWAITING DELIVERY','DELIVERED','CANCELLED','FAILED','DISPUTED','REFUNDED'].includes(status)) {
     throw new Error('Paynow returned an unrecognized status. No wallet credit was applied.');
   }

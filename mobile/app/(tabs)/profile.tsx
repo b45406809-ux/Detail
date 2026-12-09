@@ -173,6 +173,7 @@ export default function ProfileScreen() {
     if (needsCleanerVerificationTopUp(profile)) {
       appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [
         { text: 'Not now', style: 'cancel' },
+        { text: 'Already paid? Check payment', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1', recheck: '1' } }) },
         { text: 'Add $2.00', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } }) },
       ]);
       return;
