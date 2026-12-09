@@ -8,6 +8,7 @@ import { getSignedUrl } from 'npm:@aws-sdk/s3-request-presigner@3.840.0';
 import { hasRecentSupabaseAuthentication } from '../_shared/session_auth.ts';
 import { adminStepUpFailure } from '../_shared/admin_step_up.ts';
 import { scopeAdminCleanerRoster } from '../_shared/admin_cleaner_roster.ts';
+import { reconcileConfirmedWalletTopup } from '../_shared/admin_paynow_topup.ts';
 import { trustedEdgeIp } from '../_shared/trusted_edge_ip.ts';
 import { isValidScheduledBookingTime } from '../_shared/booking_schedule.ts';
 import { isPaymentGateClosed } from '../_shared/payment_gate.ts';
@@ -1901,7 +1902,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         didit,
         finance:canReadFinance?{balances:{wallet:profile.balance,earnings:profile.earningsbalance,commissionCredit:profile.commissionbalance,commissionDue:profile.commissionowed},payments:paymentRows,walletTransactions:walletRows,commissions:commissionRows}:null,
         support:canReadSupport?{cases:supportResult.data??[],messages:chatMessages,messagesNextCursor:(chatMessages.length)===100?{createdAt:chatMessages.at(-1)?.createdat,id:chatMessages.at(-1)?.id}:null}:null,
-        permissions:{finance:canReadFinance,support:canReadSupport,bookingEvents:canReadBookingEvents},
+        permissions:{finance:canReadFinance,financeWrite:isElevated||permissions.has('finance.write'),support:canReadSupport,bookingEvents:canReadBookingEvents},
         timeline:timeline.slice(0,300),
       };
     }
@@ -2025,6 +2026,37 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         return {...row,id:row.id,createdAt:row.createdat};
       });
       return {rows,nextCursor:(data?.length??0)>pageSize?rows.at(-1)?.id??null:null};
+    }
+    case 'adminRecheckPaynowTopup': {
+      const actor=authed();
+      await requireAdmin(actor,'users.manage');
+      await requireAdmin(actor,'finance.write');
+      await requireRecentAdminAuth(actor);
+      await enforceRateLimit(request,actor,'admin_paynow_topup_recheck',12,3600);
+
+      const paymentId=text(input.paymentId,80), userId=text(input.userId,80);
+      if(!/^topup_[0-9a-f]{32}$/i.test(paymentId)||!(/^[0-9a-f-]{36}$/i.test(userId)))fail(400,'Select a valid wallet top-up.');
+      const {data:payment,error}=await admin.from('payments')
+        .select('id,customerid,jobid,provider,reference,amount,currency,status,pollurl,data')
+        .eq('id',paymentId).eq('customerid',userId).eq('provider','PAYNOW').is('jobid',null).maybeSingle();
+      if(error)throw error;
+      if(!payment||payment.data?.type!=='wallet_topup'||payment.data?.channel!=='ECOCASH'||payment.currency!=='USD')fail(404,'EcoCash wallet top-up not found for this user.');
+      if(payment.status==='PAID')return {status:'PAID',applied:false};
+      if(!['INITIATING','PENDING'].includes(payment.status))fail(409,'This payment is no longer pending in Detail. Review its final status in Paynow.');
+      if(!payment.pollurl)fail(409,'This payment has no Paynow status link. Verify it with Paynow support; do not charge the customer again.');
+
+      const {error:auditError}=await admin.from('adminauditevents').insert({
+        id:crypto.randomUUID(), action:'recheck_paynow_wallet_topup', actorid:actor, targetid:payment.id,
+        reason:'Recheck this EcoCash wallet top-up with Paynow', data:{userId},
+      });
+      if(auditError)throw auditError;
+      const pollUrl=trustedPaynowUrl(payment.pollurl);
+      let result:Awaited<ReturnType<typeof pollPaynowStatus>>;
+      try{result=await pollPaynowStatus(paynowClient(),pollUrl,paynowFetch);}
+      catch{fail(502,'Could not verify this payment with Paynow. No new charge was started.');}
+      try{return await reconcileConfirmedWalletTopup(payment,result,applyPaynowStatus);}
+      catch(cause){if(cause instanceof Error&&cause.message.includes('No wallet credit'))fail(409,cause.message);
+        fail(502,'Could not apply the Paynow result. Refresh Finance before retrying; no new charge was started.');}
     }
     case 'adminWaitlistQuery': {
       const actor=authed(); await requireAdmin(actor,'marketing.read');

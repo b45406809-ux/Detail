@@ -39,6 +39,17 @@ export function UserDetail({userId,onBack}:{userId:string;onBack:()=>void}){
   useEffect(()=>{setLoading(true);setDetail(null);setChatHistory([]);setChatCursor(null);setActiveTab('Overview');setSelectedDiditSession(null);setKycDecision(null);setActionError('');void load()},[load]);
   const isCurrentDiditSession=!!detail?.didit?.record?.appLinked&&selectedDiditSession===detail?.didit?.record?.sessionId;
   const reviewable=isCurrentDiditSession&&!!kycDecision&&['Approved','Declined','In Review','Kyc Expired','Abandoned','Resubmitted'].includes(kycDecision.status);
+  const [paymentNotice,setPaymentNotice]=useState('');
+  const recheckPaynow=async(payment:any)=>{
+    if(actionBusy||!window.confirm('Recheck this existing payment with Paynow? If paid, Detail will apply the wallet credit. This does not send a new payment prompt.'))return;
+    setActionBusy(true);setActionError('');setPaymentNotice('');
+    try{
+      const result=await adminCall<{status:string;applied:boolean}>('adminRecheckPaynowTopup',{userId,paymentId:payment.id});
+      setPaymentNotice(result.status==='PAID'?'Paynow payment confirmed. Check the wallet ledger below for the credit.':`Paynow reports ${humanize(result.status)}. No wallet credit was applied.`);
+      await load();
+    }catch(e:any){setActionError(e.message||'Could not recheck this payment.');}
+    finally{setActionBusy(false);}
+  };
   const timeline=useMemo(()=>detail?.timeline??[],[detail]);
   const loadOlderChat=async()=>{
     if(!chatCursor||chatHistoryLoading)return;
@@ -117,8 +128,9 @@ export function UserDetail({userId,onBack}:{userId:string;onBack:()=>void}){
     </>}
     {activeTab==='Activity'&&<Section title={`Account timeline · ${timeline.length} recent events`} empty={!timeline.length}><Timeline rows={timeline}/></Section>}
     {activeTab==='Finance'&&detail.permissions.finance&&<>
+      {paymentNotice&&<p role="status">{paymentNotice}</p>}
       <Section title="Cleaner earnings and commission"><div className="user-stat-grid"><article><span>Cleaner earnings</span><strong>{money(detail.finance.balances.earnings)}</strong></article><article><span>Commission credit</span><strong>{money(detail.finance.balances.commissionCredit)}</strong></article><article><span>Commission due</span><strong>{money(detail.finance.balances.commissionDue)}</strong></article></div></Section>
-      <Section title={`Payments · ${detail.finance.payments.length} recent`} empty={!detail.finance.payments.length}><div className="record-table-wrap"><table><thead><tr><th>Payment</th><th>Booking</th><th>Provider</th><th>Amount</th><th>Status</th><th>Created</th></tr></thead><tbody>{detail.finance.payments.map((payment:any)=><tr key={payment.id}><td>{payment.reference||payment.id}</td><td>{payment.jobid||'—'}</td><td>{payment.provider}</td><td>{money(payment.amount,payment.currency)}</td><td>{humanize(payment.status)}</td><td>{dateTime(payment.createdat)}</td></tr>)}</tbody></table></div></Section>
+      <Section title={`Payments · ${detail.finance.payments.length} recent`} empty={!detail.finance.payments.length}><div className="record-table-wrap"><table><thead><tr><th>Payment</th><th>Booking</th><th>Provider</th><th>Amount</th><th>Status</th><th>Created</th>{detail.permissions.financeWrite&&<th>Actions</th>}</tr></thead><tbody>{detail.finance.payments.map((payment:any)=><tr key={payment.id}><td>{payment.reference||payment.id}</td><td>{payment.jobid||'—'}</td><td>{payment.provider}</td><td>{money(payment.amount,payment.currency)}</td><td>{humanize(payment.status)}</td><td>{dateTime(payment.createdat)}</td>{detail.permissions.financeWrite&&<td>{payment.provider==='PAYNOW'&&!payment.jobid&&payment.customerid===userId&&/^topup_[0-9a-f]{32}$/i.test(payment.id)&&['PENDING','INITIATING'].includes(payment.status)&&<button className="row-action" disabled={actionBusy} onClick={()=>void recheckPaynow(payment)}>Recheck with Paynow</button>}</td>}</tr>)}</tbody></table></div></Section>
       <Section title={`Commission history · ${detail.finance.commissions.length} recent`} empty={!detail.finance.commissions.length}><div className="record-table-wrap"><table><thead><tr><th>Booking</th><th>Amount</th><th>Status</th><th>Source</th><th>Credit used</th><th>Due added</th><th>Recorded</th></tr></thead><tbody>{detail.finance.commissions.map((item:any)=><tr key={item.id}><td>{item.jobid}</td><td>{money(item.amount)}</td><td>{humanize(item.status)}</td><td>{humanize(item.data?.source||'—')}</td><td>{money(item.data?.creditUsed||0)}</td><td>{money(item.data?.debtAdded||0)}</td><td>{dateTime(item.createdat)}</td></tr>)}</tbody></table></div></Section>
       <Section title={`Wallet ledger · ${detail.finance.walletTransactions.length} recent`} empty={!detail.finance.walletTransactions.length}><div className="record-table-wrap"><table><thead><tr><th>Type</th><th>Amount</th><th>Balance</th><th>Status</th><th>Description</th><th>Created</th></tr></thead><tbody>{detail.finance.walletTransactions.map((tx:any)=><tr key={tx.id}><td>{tx.type}</td><td>{money(tx.amount)}</td><td>{humanize(tx.balancetype)}</td><td>{humanize(tx.status)}</td><td className="wrap-cell">{tx.description}</td><td>{dateTime(tx.createdat)}</td></tr>)}</tbody></table></div></Section>
     </>}
