@@ -1,3 +1,4 @@
+import { walletTopupPollMode } from '../_shared/customer_paynow_recheck.ts';
 import { createClient, type SupabaseClient, type User } from 'npm:@supabase/supabase-js@2.80.0';
 import { Paynow } from 'npm:paynow@2.2.2';
 import { initiatePaynowMobile } from '../_shared/paynow_mobile.ts';
@@ -1217,11 +1218,13 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const actor = authed();
       const offset = Number(input.offset ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) fail(400, 'Invalid payment history page.');
-      const { data, error } = await admin.from('payments')
+      const verificationOnly = input.verificationOnly === true;
+      let query = admin.from('payments')
         .select('reference,amount,status,wallet_attempt_status,providerstatus,createdat,pollurl')
         .eq('customerid', actor).is('jobid', null).eq('provider', 'PAYNOW')
-        .eq('data->>type', 'wallet_topup').eq('data->>channel', 'ECOCASH')
-        .order('createdat', { ascending: false }).order('id', { ascending: false })
+        .eq('data->>type', 'wallet_topup').eq('data->>channel', 'ECOCASH');
+      if (verificationOnly) query = query.eq('currency', 'USD').eq('data->>purpose', 'VERIFICATION');
+      const { data, error } = await query.order('createdat', { ascending: false }).order('id', { ascending: false })
         .range(offset, offset + 24);
       if (error) throw error;
       return {
@@ -1232,6 +1235,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
           providerStatus: payment.providerstatus,
           createdAt: payment.createdat,
           canCheck: Boolean(payment.pollurl),
+          canRecheck: Boolean(payment.pollurl) && walletTopupPollMode(payment.status, payment.wallet_attempt_status ?? payment.status, true) === 'confirm-paid',
         })),
         nextOffset: data?.length === 25 ? offset + 25 : null,
       };
@@ -1277,16 +1281,34 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'refreshPaynowWalletTopup': {
       const actor=authed(), reference=text(input.referenceNumber,160);await enforceRateLimit(request,actor,'wallet_topup_refresh',12,300);
-      const {data:payment,error}=await admin.from('payments').select('*,wallet_attempt_status').eq('reference',reference).maybeSingle();
+      const {data:payment,error}=await admin.from('payments')
+        .select('reference,status,wallet_attempt_status,pollurl,amount,currency,data')
+        .eq('reference',reference).eq('customerid',actor).is('jobid',null)
+        .eq('provider','PAYNOW').eq('data->>type','wallet_topup').maybeSingle();
       if(error)throw error;
-      if(!payment||payment.customerid!==actor||payment.jobid||payment.provider!=='PAYNOW'||payment.data?.type!=='wallet_topup')fail(404,'Wallet payment not found.');
+      if(!payment)fail(404,'Wallet payment not found.');
+      const explicit = input.recheck === true;
+      if(explicit && (payment.data?.channel !== 'ECOCASH' || payment.currency !== 'USD')) fail(404,'EcoCash wallet payment not found.');
       const status = payment.wallet_attempt_status ?? payment.status;
-      if (!payment.pollurl || ['PAID','FAILED','CANCELLED','APP_CANCELLED','EXPIRED','REFUNDED'].includes(status)) return {success:true,status};
-      const poll=new URL(payment.pollurl); if(poll.protocol!=='https:'||!['paynow.co.zw','www.paynow.co.zw'].includes(poll.hostname))fail(400,'Untrusted Paynow poll URL.');
-      const result=await pollPaynowStatus(paynowClient(), payment.pollurl, paynowFetch);
-      if(String(result.reference)!==reference)fail(502,'Paynow did not return the expected payment reference. Try again later.');
-      const applied=await applyPaynowStatus(String(result.reference),String(result.status),String(result.amount));
+      const mode = walletTopupPollMode(payment.status, status, explicit);
+      if (mode === 'none') return {success:true,status};
+      if (!payment.pollurl) {
+        if (explicit) fail(409,'No Paynow status link is available. If you were charged, contact support with your payment reference. Do not pay again.');
+        return {success:true,status};
+      }
+      let result:Awaited<ReturnType<typeof pollPaynowStatus>>;
+      try { result=await pollPaynowStatus(paynowClient(), payment.pollurl, paynowFetch); }
+      catch { fail(502,'Could not check Paynow right now. No new charge was started.'); }
+      if(result.reference!==reference || result.amount!==Number(payment.amount))fail(502,'Paynow did not return the expected payment reference and amount. No wallet credit was applied.');
+      if (mode === 'confirm-paid') {
+        const confirmed = await reconcileConfirmedWalletTopup(payment,result,applyPaynowStatus);
+        if (confirmed.status === 'PAID') return {success:true,status:'PAID'};
+        // Don't revive a dismissed local attempt for a non-final response.
+        if (!['CANCELLED','FAILED','REFUNDED'].includes(confirmed.status)) return {success:true,status};
+      }
+      const applied=await applyPaynowStatus(result.reference,result.status,result.amount);
       return {success:true,status:applied.status === 'IGNORED' ? payment.status : applied.status};
+
     }
     case 'createPaynowWalletTopup': {
       const actor = authed();
