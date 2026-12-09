@@ -27,19 +27,25 @@ async function check(label, run) {
 }
 
 try {
-  await check('marketing homepage and waitlist', async () => {
+  await check('marketing homepage and app downloads', async () => {
     await page.goto(publicUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.locator('body').filter({ hasText: 'Detail' }).waitFor({ state: 'visible', timeout: 30000 });
     if ((await page.locator('body').innerText()).length < 250) throw new Error('Homepage content is missing.');
-    if (await page.locator('form.waitlist').count()) {
-      await page.locator('form.waitlist').scrollIntoViewIfNeeded();
-      await page.getByLabel('Full name').waitFor({ state: 'visible' });
-      await page.getByRole('radio', { name: /No, I do not want to receive marketing emails/ }).waitFor({ state: 'visible' });
-      if (await page.locator('form.waitlist').evaluate((form) => form.checkValidity())) {
-        throw new Error('An empty waitlist form should be blocked by required-field validation.');
-      }
-    } else {
-      await page.getByRole('status').filter({ hasText: 'waitlist is temporarily paused' }).waitFor({ state: 'visible' });
+    // The launch homepage now directs visitors to the app stores; it no longer renders a waitlist form.
+    const downloads = page.locator('#download');
+    const play = downloads.getByRole('link', { name: /on Google Play$/i });
+    const appStore = downloads.getByRole('link', { name: /on the App Store$/i });
+    await play.waitFor({ state: 'visible' });
+    await appStore.waitFor({ state: 'visible' });
+    const playUrl = new URL(await play.getAttribute('href') || '');
+    const appStoreUrl = new URL(await appStore.getAttribute('href') || '');
+    if (playUrl.protocol !== 'https:' || playUrl.hostname !== 'play.google.com' ||
+        playUrl.pathname !== '/store/apps/details' || playUrl.searchParams.get('id') !== 'zw.co.detailapp.mobile') {
+      throw new Error('The homepage Google Play link does not point to Detail.');
+    }
+    if (appStoreUrl.protocol !== 'https:' || appStoreUrl.hostname !== 'apps.apple.com' ||
+        !appStoreUrl.pathname.endsWith('/id6836380582')) {
+      throw new Error('The homepage App Store link does not point to Detail.');
     }
   });
 
