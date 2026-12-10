@@ -1,10 +1,10 @@
-name: Upload Android bundle as a Google Play draft release
+name: Submit Detail Android payment fix to Google Play
 
 on:
   workflow_dispatch:
     inputs:
       build_run_id:
-        description: Successful Android production build workflow run ID.
+        description: Exact signed build run ID 48441135285.
         required: true
         type: string
 
@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   upload:
+    if: inputs.build_run_id == '48441135285'
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
@@ -35,12 +36,35 @@ jobs:
           if [[ -z "$bundle" ]]; then echo 'No Android app bundle was found in the selected build run.'; exit 1; fi
           echo "path=$bundle" >> "$GITHUB_OUTPUT"
 
-      - name: Upload a draft release to Google Play Production
+      - name: Verify this is the authorized Detail bundle
+        env:
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          BUNDLE_PATH: ${{ steps.bundle.outputs.path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$BUILD_RUN_ID" = '48441135285'
+          tool="$RUNNER_TEMP/bundletool.jar"
+          curl --fail --silent --show-error --location --retry 2 https://github.com/google/bundletool/releases/download/1.18.2/bundletool-all-1.18.2.jar -o "$tool"
+          echo "378b5434cd1378bef6b2bc527b8c7f0ff2584b273830335bce54d6d0813c8584  $tool" | sha256sum --check
+          java -jar "$tool" dump manifest --bundle="$BUNDLE_PATH" > "$RUNNER_TEMP/detail-manifest.xml"
+          python3 - "$RUNNER_TEMP/detail-manifest.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          package = root.get("package")
+          version = root.get("{http://schemas.android.com/apk/res/android}versionCode")
+          if (package, version) != ("zw.co.detailapp.mobile", "2026121001"):
+              raise SystemExit(f"Unexpected package/version: {package} {version}")
+          print(f"Verified signed bundle manifest: {package} {version}")
+          PY
+
+      - name: Submit verified bundle to Google Play Production
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: zw.co.detailapp.mobile
           releaseFiles: ${{ steps.bundle.outputs.path }}
           tracks: production
-          status: draft
-          changesNotSentForReview: true
+          status: completed
+          changesNotSentForReview: false
