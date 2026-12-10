@@ -77,6 +77,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # This release uses the Play version sequence, not the legacy EAS counter.
+          export DETAIL_ANDROID_VERSION_CODE=2026121001
+          node -e 'const fs = require("node:fs"); const path = "eas.json"; const config = JSON.parse(fs.readFileSync(path, "utf8")); config.cli.appVersionSource = "local"; config.build.production.autoIncrement = false; fs.writeFileSync(path, JSON.stringify(config, null, 2) + "\\n");'
+          npx expo config --type public --json | node -e 'let body=""; process.stdin.on("data", chunk => body += chunk); process.stdin.on("end", () => { const actual = JSON.parse(body).android.versionCode; if (actual !== Number(process.env.DETAIL_ANDROID_VERSION_CODE)) throw Error("Unexpected Android version code: " + actual); console.log("Verified Expo Android version code: " + actual); });'
           npx eas-cli@latest build --platform android --profile production --non-interactive --local --output "$RUNNER_TEMP/detail-production.aab"
 
       - name: Report Android app bundle size breakdown
@@ -122,7 +126,7 @@ jobs:
   upload:
     name: Upload app bundle to Google Play ${{ inputs.play_track }}
     needs: build
-    if: inputs.upload_to_play
+    if: ${{ false }} # Build only on this release branch; submit separately after verification.
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 30
