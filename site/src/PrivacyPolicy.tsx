@@ -7,7 +7,7 @@ export function PrivacyPolicy() {
     <main className="legal">
       <p className="eyebrow">CATALYST LABS</p>
       <h1>Privacy Policy</h1>
-      <p>Last updated: 4 December 2026</p>
+      <p>Last updated: 12 December 2026</p>
       <p>Catalyst Labs (PRIVATE) Limited operates Detail: Cleaning Services. This policy explains how we handle information when you use the Detail mobile app, website, beta waitlist, and related support services. For privacy questions or requests, contact <a href="mailto:support@detailapp.co.zw">support@detailapp.co.zw</a>.</p>
 
       <h2>1. Information used to operate Detail</h2>
@@ -27,6 +27,8 @@ export function PrivacyPolicy() {
 
       <h2>6. How information is shared</h2>
       <p>Detail shares information with the customer and cleaner involved in a booking so they can arrange and complete the service. Its current providers include Supabase for authentication and the marketplace backend; Cloudflare R2 for private media storage; Mapbox for maps and routes; Didit for identity verification; Paynow for payments; Resend for email; SMSPOP for SMS; Meta for WhatsApp messages; Expo Push Service, Apple Push Notification service, and Firebase Cloud Messaging for push delivery as configured; Twilio for voice calls; and Apple or Google when you choose their sign-in option. PostHog is used for optional website analytics only after consent. Cloudflare Turnstile may process waitlist form anti-abuse checks. Providers process information to deliver their services under their own terms and privacy policies. We do not sell personal information.</p>
+
+      <p>If a cleaner joins a cleaning organization on Detail and agrees to share, the organization's owner can see that cleaner's name, profile photo, online status, live location while online, and the cleaner's jobs, ratings and earnings after joining. Organizations cannot see customers' names, phone numbers, addresses, photos or chats. A cleaner can leave an organization at any time, which ends this sharing.</p>
 
       <h2>7. Website and beta waitlist</h2>
       <p>If you join the waitlist, Detail collects your customer-or-cleaner role, name, phone number, email address, country, city, area, preferred language, service interests, marketing-email choice, campaign source, and privacy acceptance record. Optional website analytics are enabled only if you accept the website analytics prompt. Waitlist marketing is sent only according to the choice you recorded; operational messages about your request are separate.</p>

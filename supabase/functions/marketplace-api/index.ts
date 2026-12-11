@@ -1664,6 +1664,59 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(!data)fail(403,'This invitation is invalid, expired, or belongs to another email.');
       return {success:true};
     }
+    case 'joinOrganizationWithConsent': {
+      const actor=authed(); await requireActiveMarketplaceAccount(actor);
+      const code=text(input.code,80).toUpperCase(); const codeHash=await hash(code);
+      const consentVersion=Number(input.consentVersion);
+      const {data,error}=await admin.rpc('join_organization_with_consent',{p_user_id:actor,p_email:String(user?.email??'').toLowerCase(),p_code_hash:codeHash,p_consent_version:consentVersion});
+      if(error)throw error;
+      return {success:true,organizationId:data};
+    }
+    case 'acceptOrganizationSharing': {
+      const actor=authed(); await requireActiveMarketplaceAccount(actor);
+      const {data,error}=await admin.rpc('accept_organization_sharing',{p_user_id:actor,p_consent_version:Number(input.consentVersion)});
+      if(error)throw error;
+      return data;
+    }
+    case 'leaveOrganization': {
+      const actor=authed(); requireKey(input.idempotencyKey);
+      const {data,error}=await admin.rpc('leave_organization_secure',{p_user_id:actor});
+      if(error)throw error;
+      return data;
+    }
+    case 'getOrganizationDashboard': {
+      const actor=authed();
+      const from=new Date(String(input.from??'')), to=new Date(String(input.to??''));
+      if(Number.isNaN(from.getTime())||Number.isNaN(to.getTime())) fail(400,'Choose a valid date range.');
+      const {data,error}=await admin.rpc('organization_team_summary',{p_viewer_id:actor,p_from:from.toISOString(),p_to:to.toISOString()});
+      if(error)throw error;
+      return data;
+    }
+    case 'getOrganizationMemberJobs': {
+      const actor=authed(); const memberId=text(input.memberId,80);
+      if(!/^[0-9a-f-]{36}$/i.test(memberId)) fail(400,'Choose a cleaner from your team.');
+      const group=text(input.group,20).toUpperCase();
+      let before: string|null=null;
+      if(input.before){const d=new Date(String(input.before)); if(Number.isNaN(d.getTime())) fail(400,'Invalid page position.'); before=d.toISOString();}
+      const {data,error}=await admin.rpc('organization_member_jobs',{p_viewer_id:actor,p_member_id:memberId,p_group:group,p_before:before,p_limit:20});
+      if(error)throw error;
+      return data;
+    }
+    case 'getOrganizationLive': {
+      const actor=authed();
+      const {data,error}=await admin.rpc('organization_team_live',{p_viewer_id:actor});
+      if(error)throw error;
+      return data;
+    }
+    case 'getOrganizationStatement': {
+      const actor=authed();
+      const from=new Date(String(input.from??'')), to=new Date(String(input.to??''));
+      if(Number.isNaN(from.getTime())||Number.isNaN(to.getTime())) fail(400,'Choose a valid date range.');
+      const memberId=input.memberId?text(input.memberId,80):null;
+      const {data,error}=await admin.rpc('organization_statement',{p_viewer_id:actor,p_member_id:memberId,p_from:from.toISOString(),p_to:to.toISOString()});
+      if(error)throw error;
+      return data;
+    }
     case 'removeOrganizationCleaner': {
       const actor=authed(),memberId=text(input.memberId,80);const {data:organization}=await admin.from('organizations').select('id').eq('ownerid',actor).maybeSingle();
       if(!organization)fail(403,'Only the organization owner can manage its team.');

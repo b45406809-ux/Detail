@@ -34,6 +34,9 @@ const SECTIONS = [
     body: 'Information is shared with the customer and cleaner involved in a booking and with providers that deliver app services. Current providers include Supabase for authentication and the marketplace backend, Cloudflare R2 for private media, Mapbox for maps and routes, Didit for identity checks, Paynow for payments, Resend for email, SMSPOP for SMS, Meta for WhatsApp messages, Twilio for in-app voice calls, Expo Push Service, Apple Push Notification service and Firebase Cloud Messaging for push delivery as configured, and Apple or Google when you choose their sign-in option. We do not sell personal information.',
   },
   {
+    body: 'If a cleaner joins a cleaning organization on Detail and agrees to share, the organization\'s owner can see that cleaner\'s name, profile photo, online status, live location while online, and the cleaner\'s jobs, ratings and earnings after joining. Organizations cannot see customers\' names, phone numbers, addresses, photos or chats. A cleaner can leave an organization at any time, which ends this sharing.'
+  },
+  {
     title: '7. Notifications and marketing',
     body: 'In-app and push notifications provide account, booking, safety, and support updates. You can change device notification permissions in iOS or Android settings. Email, SMS, and WhatsApp marketing preferences can be managed in your Detail profile or by using the unsubscribe option in a campaign message. Turning off push notifications does not prevent you from using the app.',
   },
@@ -66,7 +69,7 @@ export default function PrivacyPolicyScreen() {
 
       <ScrollView contentContainerClassName="px-5 pt-6 pb-16" showsVerticalScrollIndicator={false}>
         <Text className="font-sans text-xs text-ink/65 font-medium mb-6">
-          Last updated: 4 December 2026
+          Last updated: 12 December 2026
         </Text>
         <Text className="font-sans text-[15px] leading-6 text-ink/65 mb-6">
           Catalyst Labs (PRIVATE) Limited operates Detail: Cleaning Services. This policy explains how we handle your information.

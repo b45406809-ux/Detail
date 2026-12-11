@@ -99,6 +99,19 @@ export default function OrganizationScreen() {
     } finally { setSaving(false); }
   };
 
+  const confirmLeave = () => appAlert('Leave organization?', 'Your organization will no longer see your jobs or earnings.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Leave', style: 'destructive', onPress: async () => {
+      setSaving(true);
+      try {
+        await callFunction('leaveOrganization', { idempotencyKey: `leave-org-${Date.now()}` });
+        goBackSafely();
+      } catch (error) {
+        appAlert('Could not leave organization', (error as Error).message || 'Please try again.');
+      } finally { setSaving(false); }
+    } },
+  ]);
+
   const removeMember = (member: Member) => appAlert('Remove cleaner?', `${member.cleanerName} will no longer be linked to this organization. Their Detail account and KYC remain theirs.`, [
     { text: 'Keep', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: async () => { setSaving(true); try { await callFunction('removeOrganizationCleaner', { memberId: member.id }); } catch (error) { appAlert('Could not remove cleaner', (error as Error).message || 'Please try again.'); } finally { setSaving(false); } } },
@@ -124,12 +137,20 @@ export default function OrganizationScreen() {
         <Field label="City" value={city} onChangeText={setCity} placeholder="City" />
         <TouchableOpacity disabled={saving} onPress={register} className="bg-accent rounded-2xl p-4 items-center mt-2">{saving ? <ActivityIndicator color="#fff" /> : <Text className="text-white font-display font-black">Register organization</Text>}</TouchableOpacity>
       </View>}
-    /> : !ownsOrganization ? <View className="m-5 rounded-3xl bg-surface p-5 gap-2"><Building2 size={28} color="#3906D2"/><Text className="text-xl font-display font-black text-ink">You’re with {organization.name}</Text><Text className="font-sans text-sm text-ink/60">Your account is linked to this organization. The organization owner manages team invitations and membership.</Text><Text className="font-sans text-xs text-ink/40">{organization.city}, {organization.country}</Text></View> : <FlatList
+    /> : !ownsOrganization ? <View className="m-5 rounded-3xl bg-surface p-5 gap-2"><Building2 size={28} color="#3906D2"/><Text className="text-xl font-display font-black text-ink">You’re with {organization.name}</Text><Text className="font-sans text-sm text-ink/60">Your account is linked to this organization. The organization owner manages team invitations and membership.</Text><Text className="font-sans text-xs text-ink/40">{organization.city}, {organization.country}</Text>
+      <TouchableOpacity onPress={() => router.push('/org-consent')} className="bg-accent rounded-2xl p-4 items-center mt-2"><Text className="text-white font-display font-black">What my organization can see</Text></TouchableOpacity>
+      <TouchableOpacity onPress={confirmLeave} disabled={saving} className="rounded-2xl p-4 items-center"><Text className="font-display font-black text-red-600">Leave organization</Text></TouchableOpacity>
+    </View> : <FlatList
       data={members}
       keyExtractor={(item) => item.id}
       contentContainerClassName="p-5 pb-10 gap-4"
       ListHeaderComponent={<View className="gap-4">
         <View className="bg-surface rounded-3xl p-5"><Text className="text-xs font-display font-black text-accent uppercase tracking-widest">Registered organization</Text><Text className="text-xl font-display font-black text-ink mt-1">{organization.name}</Text><Text className="font-sans text-sm text-ink/50 mt-1">{organization.registrationNumber} · {organization.city}, {organization.country}</Text></View>
+        <TouchableOpacity onPress={() => router.push('/org-dashboard')} className="bg-accent rounded-2xl p-4 items-center"><Text className="text-white font-display font-black">Team dashboard</Text></TouchableOpacity>
+        <View className="flex-row gap-3">
+          <TouchableOpacity onPress={() => router.push('/org-live')} className="flex-1 bg-surface rounded-2xl p-4 items-center"><Text className="font-display font-black text-ink">Live team map</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/org-statement')} className="flex-1 bg-surface rounded-2xl p-4 items-center"><Text className="font-display font-black text-ink">Monthly statement</Text></TouchableOpacity>
+        </View>
         <View className="bg-surface rounded-3xl p-5 gap-3">
           <View className="flex-row items-center gap-2"><UserPlus size={18} color="#3906D2" /><Text className="text-base font-display font-black text-ink">Add a cleaner</Text></View>
           <Text className="font-sans text-xs text-ink/50">Create an invitation code for the cleaner. They sign in with the invited email, complete their own Didit KYC, and enter the code to join your organization.</Text>

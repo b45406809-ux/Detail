@@ -263,6 +263,11 @@ function AppLayout() {
             <Stack.Screen name="favorites" />
             <Stack.Screen name="cleaners" />
             <Stack.Screen name="organization" />
+            <Stack.Screen name="org-consent" />
+            <Stack.Screen name="org-dashboard" />
+            <Stack.Screen name="org-member/[memberId]" />
+            <Stack.Screen name="org-live" />
+            <Stack.Screen name="org-statement" />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="reviews" />
             <Stack.Screen name="help" />

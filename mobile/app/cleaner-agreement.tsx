@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useAuth } from '../context/AuthContext';
 import { ArrowLeft, CheckCircle } from 'lucide-react-native';
 import { callFunction } from '../services/functions';
 
@@ -92,22 +93,17 @@ export default function CleanerAgreementScreen() {
   const [isAccepting, setIsAccepting] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [organizationCode, setOrganizationCode] = useState(String(params.organizationCode ?? '').trim());
-  const [organizationJoined, setOrganizationJoined] = useState(false);
+  const { profile: orgProfile } = useAuth();
+  const organizationJoined = !!orgProfile?.organizationId;
   const [organizationError, setOrganizationError] = useState('');
 
   const joinOrganization = async () => {
     const code = organizationCode.trim();
     if (!code) return;
-    setIsAccepting(true);
+    // Joining needs the cleaner's consent first (what the organization can see).
+    // The consent screen redeems the code and returns here.
     setOrganizationError('');
-    try {
-      await callFunction('joinOrganization', { code });
-      setOrganizationJoined(true);
-    } catch (error) {
-      setOrganizationError((error as { message?: string })?.message || 'The code could not be accepted. Ask the organization owner for a new code and try again.');
-    } finally {
-      setIsAccepting(false);
-    }
+    router.push({ pathname: '/org-consent', params: { code } });
   };
 
   const handleAccept = async () => {
