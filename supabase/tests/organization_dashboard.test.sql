@@ -10,12 +10,12 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
   ('11111111-0000-4000-8000-000000000005','authenticated','authenticated','org-customer@detail.invalid','',now(),'{}','{}',now(),now())
 on conflict(id) do nothing;
 
-insert into public.users(id,email,displayName,role,accountType,verificationStatus,cleanerAgreementAccepted,cleanerOnboardingComplete,status) values
-  ('11111111-0000-4000-8000-000000000001','org-owner@detail.invalid','Owner Co','CUSTOMER','ORGANIZATION','NOT_STARTED',false,false,'OFFLINE'),
-  ('11111111-0000-4000-8000-000000000002','org-cleaner-a@detail.invalid','Tendai','CLEANER','ORGANIZATION','VERIFIED',true,true,'AVAILABLE'),
-  ('11111111-0000-4000-8000-000000000003','org-cleaner-b@detail.invalid','Rudo','CLEANER','ORGANIZATION','VERIFIED',true,true,'BUSY'),
-  ('11111111-0000-4000-8000-000000000004','org-cleaner-c@detail.invalid','Other','CLEANER','ORGANIZATION','VERIFIED',true,true,'OFFLINE'),
-  ('11111111-0000-4000-8000-000000000005','org-customer@detail.invalid','Customer','CUSTOMER','INDIVIDUAL','NOT_STARTED',false,false,'OFFLINE')
+insert into public.users(id,email,displayName,role,accountType,photoURL,cleanerSelfieAt,verificationStatus,cleanerAgreementAccepted,cleanerOnboardingComplete,status) values
+  ('11111111-0000-4000-8000-000000000001','org-owner@detail.invalid','Owner Co','CUSTOMER','ORGANIZATION','',null,'NOT_STARTED',false,false,'OFFLINE'),
+  ('11111111-0000-4000-8000-000000000002','org-cleaner-a@detail.invalid','Tendai','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000002/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
+  ('11111111-0000-4000-8000-000000000003','org-cleaner-b@detail.invalid','Rudo','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000003/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
+  ('11111111-0000-4000-8000-000000000004','org-cleaner-c@detail.invalid','Other','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000004/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
+  ('11111111-0000-4000-8000-000000000005','org-customer@detail.invalid','Customer','CUSTOMER','INDIVIDUAL','',null,'NOT_STARTED',false,false,'OFFLINE')
 on conflict(id) do nothing;
 
 insert into public.organizations(id,ownerId,name,city,country) values
