@@ -53,7 +53,7 @@ jobs, earnings, ratings, location or commission.** That is what this spec adds.
 3. **Do not modify** `accept_bid`, `transition_booking`, `accrue_direct_booking_commission`,
    `record_wallet_transaction`, or any existing migration file. Only add **new** migration files.
 4. New migration files go in `supabase/migrations/` and are named after the latest existing
-   one (currently `20261130010000_...`). Use exactly the names given in this spec.
+   one (run `ls supabase/migrations | tail -1`; at the time of writing it is `20261207030000_...`). Use exactly the names given in this spec; if one would sort before the latest existing file, bump its date to the next day and tell the reviewer.
 5. All new SQL functions: `language plpgsql` (or `sql`), `security definer`,
    `set search_path=public`, then
    `revoke all on function ... from public,anon,authenticated; grant execute on function ... to service_role;`
