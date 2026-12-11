@@ -1,12 +1,15 @@
+import { walletTopupPollMode } from '../_shared/customer_paynow_recheck.ts';
 import { createClient, type SupabaseClient, type User } from 'npm:@supabase/supabase-js@2.80.0';
 import { Paynow } from 'npm:paynow@2.2.2';
 import { initiatePaynowMobile } from '../_shared/paynow_mobile.ts';
 import { pollPaynowStatus } from '../_shared/paynow_poll.ts';
 import { paynowFetch } from '../_shared/paynow_relay.ts';
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from 'npm:@aws-sdk/client-s3@3.840.0';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, ListObjectsV2Command } from 'npm:@aws-sdk/client-s3@3.840.0';
 import { getSignedUrl } from 'npm:@aws-sdk/s3-request-presigner@3.840.0';
 import { hasRecentSupabaseAuthentication } from '../_shared/session_auth.ts';
 import { adminStepUpFailure } from '../_shared/admin_step_up.ts';
+import { scopeAdminCleanerRoster } from '../_shared/admin_cleaner_roster.ts';
+import { reconcileConfirmedWalletTopup } from '../_shared/admin_paynow_topup.ts';
 import { trustedEdgeIp } from '../_shared/trusted_edge_ip.ts';
 import { isValidScheduledBookingTime } from '../_shared/booking_schedule.ts';
 import { isPaymentGateClosed } from '../_shared/payment_gate.ts';
@@ -59,6 +62,69 @@ async function signedMediaUrl(value: unknown, expiresInSeconds = 3600): Promise<
     return data.signedUrl;
   }
 }
+async function listAccountBookings(actor: string): Promise<Array<{ id: string }>> {
+  const bookings: Array<{ id: string }> = [];
+  let after: string | undefined;
+  while (true) {
+    const query = admin.from('jobs').select('id').or(`customerid.eq.${actor},cleanerid.eq.${actor}`)
+      .order('id').limit(500);
+    const { data, error } = await (after ? query.gt('id', after) : query);
+    if (error) throw error;
+    if (!data.length) return bookings;
+    bookings.push(...data);
+    after = data[data.length - 1].id;
+  }
+}
+
+async function removeAccountMedia(prefixes: string[]) {
+  const r2 = r2Client();
+  const bucket = r2Bucket();
+  const legacyStorage = admin.storage.from('detail-media');
+
+  async function removeLegacyFolder(folder: string) {
+    let offset = 0;
+    const paths: string[] = [];
+    while (true) {
+      const { data, error } = await legacyStorage.list(folder, { limit: 1000, offset, sortBy: { column: 'name', order: 'asc' } });
+      if (error) throw error;
+      if (!data.length) break;
+      for (const item of data) {
+        const path = `${folder}/${item.name}`;
+        if (item.id) paths.push(path);
+        else await removeLegacyFolder(path);
+      }
+      offset += data.length;
+    }
+    for (let index = 0; index < paths.length; index += 100) {
+      const { error } = await legacyStorage.remove(paths.slice(index, index + 100));
+      if (error) throw error;
+    }
+  }
+
+  try {
+    for (const prefix of prefixes) {
+      // Re-list the first page after each batch so retries can start at the same prefix.
+      while (true) {
+        const { Contents = [] } = await r2.send(new ListObjectsV2Command({
+          Bucket: bucket, Prefix: `${prefix}/`, MaxKeys: 1000,
+        }));
+        if (!Contents.length) break;
+        const objects = Contents.map(({ Key }) => {
+          if (!Key?.startsWith(`${prefix}/`)) throw new Error('Unexpected account media key.');
+          return { Key };
+        });
+        const result = await r2.send(new DeleteObjectsCommand({
+          Bucket: bucket, Delete: { Objects: objects, Quiet: true },
+        }));
+        if (result.Errors?.length) throw new Error('R2 did not delete all requested media.');
+      }
+      await removeLegacyFolder(prefix);
+    }
+  } finally {
+    r2.destroy();
+  }
+}
+
 const cleanerSelfiePath = (userId: string) => `detail-media/profile-photos/${userId}/avatar.jpg`;
 const hasCleanerSelfie = (profile: Json, userId: string) => profile.photourl === cleanerSelfiePath(userId) && !!profile.cleanerselfieat;
 async function cleanerBookingSummary(job: Json, includePhotos = false) {
@@ -165,7 +231,7 @@ function trackActivity(userId: string, request: Request) {
   const appVersion = text(request.headers.get('x-detail-app-version'), 20) || null;
   const write = admin.from('user_daily_activity').upsert({ userid: userId, day, platform, appversion: appVersion, lastseen: new Date(now).toISOString() }, { onConflict: 'userid,day,platform' })
     .then(({ error }) => { if (error) console.warn('activity tracking skipped', error.message); });
-  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(write);
+  (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(Promise.resolve(write));
 }
 /** App Review accounts form a closed pair: they only ever match each other, never real users. */
 async function reviewAccountIds(): Promise<Set<string>> {
@@ -226,6 +292,19 @@ async function getDiditNetworks(apiKey:string,organizationId:string,applicationI
   if(!response.ok||!payload||!Array.isArray(payload.results))throw new ApiError(503,`Didit network matches could not be loaded (HTTP ${response.status}).`);
   return payload.results as Json[];
 }
+function isSpecialty(category: unknown) {
+  return category === 'LAUNDRY' || category === 'CARPET';
+}
+function supportsSpecialty(profile: Json, job: Json) {
+  return !isSpecialty(job.category) || ((profile.servicecategories ?? []).includes(job.category)
+    && (profile.transport_options?.[job.category] ?? []).includes(job.checklist?.transport));
+}
+function validProfileName(value: unknown) {
+  const name = typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/gu,' ') : '';
+  return name.length >= 2 && name.length <= 120
+    && /^[\p{L}\p{M}]+(?:[ .'’\-][\p{L}\p{M}]+)*\.?$/u.test(name)
+    && !['thug','test','testing','anonymous','unknown','user','admin','guest','nobody','asdf','fuck','shit'].includes(name.toLowerCase());
+}
 async function notify(userId: string, payload: Json) {
   const supportCaseId=text(payload.supportCaseId,100);
   const storedData={...(payload.data&&typeof payload.data==='object'?payload.data:{}),...(supportCaseId?{supportCaseId}:{})};
@@ -240,7 +319,7 @@ async function notify(userId: string, payload: Json) {
 /** Run the durable outbox immediately for low-latency booking and safety alerts. The scheduled worker remains the retry path. */
 async function dispatchDeliveriesNow() {
   {
-    const schedulerSecret=Deno.env.get('CRON_SECRET')??'';
+    const schedulerSecret=Deno.env.get('DELIVERY_SCHEDULER_SECRET')||Deno.env.get('CRON_SECRET')||'';
     if(schedulerSecret){
       try{const dispatched=await fetch(`${url}/functions/v1/delivery-worker`,{method:'POST',headers:{'x-scheduler-secret':schedulerSecret,'content-type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});if(!dispatched.ok)console.warn('Immediate notification dispatch deferred to scheduler',dispatched.status);}
       catch(error){console.warn('Immediate notification dispatch deferred to scheduler',String(error));}
@@ -569,7 +648,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if (!user?.phone_confirmed_at || !user?.phone || phone.replace(/\D/g, '') !== user.phone.replace(/\D/g, '')) fail(409, 'Verify this phone number before applying as a cleaner.');
       const categories = Array.isArray(input.serviceCategories) ? [...new Set(input.serviceCategories.filter((x: unknown) => x === 'HOUSE' || x === 'CAR'))] : [];
       const radius = Number(input.serviceRadiusKm ?? 15), experience = Number(input.experienceYears ?? 0);
-      if (inputName.length < 2 || phone.length < 7 || address.length < 5 || (area.length > 0 && area.length < 2) || !categories.length || !Number.isFinite(radius) || !Number.isFinite(experience) || radius < 1 || radius > 100 || experience < 0 || experience > 60) fail(400, 'Complete all cleaner application fields with valid values.');
+      if (!validProfileName(inputName) || phone.length < 7 || address.length < 5 || (area.length > 0 && area.length < 2) || !categories.length || !Number.isFinite(radius) || !Number.isFinite(experience) || radius < 1 || radius > 100 || experience < 0 || experience > 60) fail(400, 'Complete all cleaner application fields with valid values.');
       const { error } = await admin.from('users').update({ displayname: inputName, phone, address, servicearea: area, servicecategories: categories, serviceradiuskm: radius, experienceyears: experience, cleaneronboardingcomplete: true, updatedat: new Date().toISOString() }).eq('id', actor);
       if (error) throw error;
       return { ok: true };
@@ -769,7 +848,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       });
       if (notificationError) throw notificationError;
       if (notification?.hasDeliveries) {
-        const schedulerSecret = Deno.env.get('CRON_SECRET') ?? '';
+        const schedulerSecret = Deno.env.get('DELIVERY_SCHEDULER_SECRET') || Deno.env.get('CRON_SECRET') || '';
         if (schedulerSecret) {
           try {
             const dispatched = await fetch(`${url}/functions/v1/delivery-worker`, {
@@ -786,12 +865,42 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       }
       return { success: true, jobId: newJobId, cleanerName: cleaner.displayName, targetPrice };
     }
+    case 'saveSpecialtyServices': {
+      const actor = authed(), profile = await userRow(actor);
+      if(profile.verificationstatus!=='VERIFIED'||!profile.cleaneronboardingcomplete) fail(403,'Complete cleaner registration first.');
+      await requireActiveMarketplaceAccount(actor);
+      const options: Record<string,string[]> = {};
+      for (const category of ['LAUNDRY','CARPET']) {
+        const values = input.options?.[category];
+        options[category] = Array.isArray(values) ? ['ON_SITE','CLEANER','CUSTOMER'].filter(mode=>values.includes(mode)) : [];
+      }
+      const categories = [...(profile.servicecategories ?? []).filter((category:string)=>!isSpecialty(category)),
+        ...Object.keys(options).filter(category=>options[category].length)];
+      const {error} = await admin.from('users').update({servicecategories:categories,transport_options:options}).eq('id',actor);
+      if(error)throw error;
+      return {options};
+    }
+    case 'getSpecialtyServices': {
+      const profile = await userRow(authed());
+      return {options:profile.transport_options ?? {}};
+    }
+    case 'recordBookingHandoff': {
+      const actor = authed(), jobId = text(input.jobId,80);
+      await requireActiveMarketplaceAccount(actor);
+      const {data,error} = await admin.rpc('record_booking_handoff',{p_job_id:jobId,p_cleaner:actor,p_step:input.step});
+      if(error)throw error;
+      if(data) {
+        const {data:job} = await admin.from('jobs').select('customerid').eq('id',jobId).single();
+        if(job) await notify(job.customerid,{type:'BOOKING_HANDOFF',title:'Booking handoff recorded',body:input.step==='received'?'Your items were received.':'Your items were returned.',jobId});
+      }
+      return {success:true};
+    }
     case 'createBooking': {
       const actor = authed(); await requireActiveMarketplaceAccount(actor); const key = requireKey(input.idempotencyKey); let booking = input.booking ?? {};
       await enforceRateLimit(request, actor, 'create_booking', 8, 3600);
       const [{data:config,error:configError},{data:operations,error:operationsError}]=await Promise.all([admin.from('configuration').select('value').eq('key','beta').maybeSingle(),admin.from('configuration').select('value').eq('key','operations').maybeSingle()]);
       if(configError)throw configError;if(operationsError)throw operationsError;
-      if(config?.value?.bookingEnabled!==true)fail(503,'Bookings are not open in this area yet. Please join the waitlist for launch updates.');
+      if(config?.value?.bookingEnabled!==true)fail(503,'Bookings are not open in this area yet.');
       if (config?.value?.maintenanceMode || config?.value?.disableNewBookings || operations?.value?.switches?.maintenance===true || operations?.value?.switches?.bookingCreation===true) fail(503,'BOOKINGS_DISABLED');
       const photos = Array.isArray(booking.photos) ? booking.photos.slice(0,6).map((x: unknown) => text(x,500)) : [];
       if (photos.some((path: string) => !path.startsWith(`detail-media/job-photos/${actor}/`))) fail(400,'Invalid booking photo path.');
@@ -802,6 +911,23 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         fail(503,'Book Now is temporarily unavailable while service pricing and duration are finalized. Schedule a booking to receive cleaner quotes.');
       if (bookingMode==='SCHEDULED' && !isValidScheduledBookingTime(booking.timePreference, booking.scheduledDateTime)) {
         fail(400,'Choose a valid booking time. Custom bookings must be at least 30 minutes from now and within the next 180 days.');
+      }
+      const customer = await userRow(actor);
+      if(!customer.isreviewaccount && !validProfileName(customer.displayname)) fail(409,'Update your real name in Profile before booking.');
+      booking = {...booking,customerName:customer.displayname};
+      if (isSpecialty(booking.category)) {
+        if(config?.value?.specialtyServicesEnabled!==true) fail(409,'This service is not available yet.');
+        if(bookingMode!=='SCHEDULED') fail(400,'Request quotes for this service.');
+        const scope = booking.checklist;
+        const quantity = Number(scope.quantity);
+        if(scope.category!==booking.category || !Number.isInteger(quantity) || quantity<1 || quantity>100
+          || !['ON_SITE','CLEANER','CUSTOMER'].includes(scope.transport)
+          || (booking.category==='CARPET' && (!['Fitted carpet','Removable rug'].includes(scope.itemType)
+          || !['Small','Medium','Large'].includes(scope.size) || !['Light','Normal','Heavy'].includes(scope.condition)
+          || (scope.itemType==='Fitted carpet' && scope.transport!=='ON_SITE')))
+          || (booking.category==='LAUNDRY' && (!Array.isArray(scope.tasks) || !scope.tasks.length
+          || scope.tasks.some((task:unknown)=>!['Wash','Dry','Fold','Iron'].includes(String(task)))))) fail(400,'Complete the service details and choose a transport option.');
+        booking={...booking,serviceType:booking.category==='LAUNDRY'?'Laundry':'Carpet Cleaning'};
       }
       const suppliesRequired = booking.suppliesRequired === true;
       const suppliesFee = 0;
@@ -833,7 +959,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       let directCleaner:Json|null=null;
       if(requestedCleanerId){
         if(bookingMode!=='SCHEDULED'||serviceMode==='VISIT_WASH')fail(400,'A request to a specific cleaner must be a quote request.');
-        const {data:target,error:targetError}=await admin.from('users').select('id,displayname,photourl,cleanerselfieat,role,verificationstatus,cleaneragreementaccepted,cleaneronboardingcomplete,issuspended,isbanned,accountdeletedat,servicecategories,isreviewaccount').eq('id',requestedCleanerId).maybeSingle();
+        const {data:target,error:targetError}=await admin.from('users').select('id,displayname,photourl,cleanerselfieat,role,verificationstatus,cleaneragreementaccepted,cleaneronboardingcomplete,issuspended,isbanned,accountdeletedat,servicecategories,transport_options,isreviewaccount').eq('id',requestedCleanerId).maybeSingle();
         if(targetError)throw targetError;
         const {data:me,error:meError}=await admin.from('users').select('isreviewaccount').eq('id',actor).maybeSingle();
         if(meError)throw meError;
@@ -841,7 +967,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         const categories:string[]=target?.servicecategories??[];
         if(!target||!sameSandbox||(target.id===actor&&me?.isreviewaccount!==true)||target.verificationstatus!=='VERIFIED'||!target.cleaneragreementaccepted||!target.cleaneronboardingcomplete||target.issuspended||target.isbanned||target.accountdeletedat||!hasCleanerSelfie(target,String(target.id)))
           fail(409,'This cleaner cannot take requests right now. Choose another cleaner or request any nearby cleaner.');
-        if(categories.length&&!categories.includes(String(booking.category)))fail(409,`${target.displayname||'This cleaner'} does not offer ${String(booking.category).toLowerCase()} cleaning. Choose another service or cleaner.`);
+        if(!supportsSpecialty(target,booking)||(categories.length&&!categories.includes(String(booking.category))))fail(409,`${target.displayname||'This cleaner'} does not offer ${String(booking.category).toLowerCase()} cleaning. Choose another service or cleaner.`);
         directCleaner=target;
         booking={...booking,isFavoriteRebook:true,preferredCleanerId:target.id,directRequest:true};
       }
@@ -915,6 +1041,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const { data: job } = await admin.from('jobs').select('*').eq('id',jobId).maybeSingle();
       if (!job) fail(404,'Booking not found.');
       if (!['EN_ROUTE','IN_PROGRESS'].includes(state) || job.cleanerid !== actor) fail(403,'Only the assigned cleaner can update this booking stage.');
+      if(state==='IN_PROGRESS' && isSpecialty(job.category) && job.checklist?.transport!=='ON_SITE' && !job.data?.handoff?.received) fail(409,'Record receipt of the items before starting work.');
       if (job.paymentmethod === 'PAYNOW' && !['ESCROWED','DELIVERED','PAID'].includes(job.paymentstatus)) fail(409,'Wait for Paynow to confirm BuySafe is holding the booking payment.');
       const { data, error } = await admin.rpc('transition_booking', { p_job_id: jobId, p_actor_id: actor, p_new_status: state, p_idempotency_key: key, p_reason: text(input.reason,500) || null });
       if (error) throw error;
@@ -989,6 +1116,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const actor = authed(); const jobId = text(input.jobId,80); const key = requireKey(input.idempotencyKey);
       const { data: job } = await admin.from('jobs').select('*').eq('id',jobId).maybeSingle();
       if (!job || job.cleanerid !== actor) fail(403,'Only the assigned cleaner can complete this booking.');
+      if (isSpecialty(job.category) && job.checklist?.transport!=='ON_SITE' && !job.data?.handoff?.returned) fail(409,'Record the return or collection before marking work complete.');
       if (!Array.isArray(job.completionphotos) || job.completionphotos.length < 1) fail(409,'Add at least one completion photo before submitting the finished booking.');
       const { error } = await admin.rpc('transition_booking',{p_job_id:jobId,p_actor_id:actor,p_new_status:'COMPLETED',p_idempotency_key:key,p_reason:null});
       if (error) throw error;
@@ -1002,6 +1130,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const [profileResult,jobResult] = await Promise.all([admin.from('users').select('*').eq('id',actor).single(),admin.from('jobs').select('*').eq('id',jobId).single()]);
       if (profileResult.error || jobResult.error) fail(404,'Job or cleaner not found.');
       const profile=profileResult.data, job=jobResult.data;
+      if(!profile.isreviewaccount && !validProfileName(profile.displayname)) fail(409,'Update your real name in Profile before bidding.');
+      if(!supportsSpecialty(profile,job)) fail(403,'Enable this service and transport option in your cleaner profile before bidding.');
       // Car-wash visit: the customer chose when they will arrive; the cleaner accepts that time.
       if (job.data?.serviceMode==='VISIT_WASH' && Number.isInteger(Number(job.data?.customerArrivalMinutes))) eta=Number(job.data.customerArrivalMinutes);
       if (!Number.isInteger(eta) || eta < 1 || eta > 120) fail(400,'Choose an arrival estimate between 1 and 120 minutes.');
@@ -1088,11 +1218,13 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const actor = authed();
       const offset = Number(input.offset ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) fail(400, 'Invalid payment history page.');
-      const { data, error } = await admin.from('payments')
+      const verificationOnly = input.verificationOnly === true;
+      let query = admin.from('payments')
         .select('reference,amount,status,wallet_attempt_status,providerstatus,createdat,pollurl')
         .eq('customerid', actor).is('jobid', null).eq('provider', 'PAYNOW')
-        .eq('data->>type', 'wallet_topup').eq('data->>channel', 'ECOCASH')
-        .order('createdat', { ascending: false }).order('id', { ascending: false })
+        .eq('data->>type', 'wallet_topup').eq('data->>channel', 'ECOCASH');
+      if (verificationOnly) query = query.eq('currency', 'USD').eq('data->>purpose', 'VERIFICATION');
+      const { data, error } = await query.order('createdat', { ascending: false }).order('id', { ascending: false })
         .range(offset, offset + 24);
       if (error) throw error;
       return {
@@ -1103,6 +1235,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
           providerStatus: payment.providerstatus,
           createdAt: payment.createdat,
           canCheck: Boolean(payment.pollurl),
+          canRecheck: Boolean(payment.pollurl) && walletTopupPollMode(payment.status, payment.wallet_attempt_status ?? payment.status, true) === 'confirm-paid',
         })),
         nextOffset: data?.length === 25 ? offset + 25 : null,
       };
@@ -1148,16 +1281,34 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'refreshPaynowWalletTopup': {
       const actor=authed(), reference=text(input.referenceNumber,160);await enforceRateLimit(request,actor,'wallet_topup_refresh',12,300);
-      const {data:payment,error}=await admin.from('payments').select('*,wallet_attempt_status').eq('reference',reference).maybeSingle();
+      const {data:payment,error}=await admin.from('payments')
+        .select('reference,status,wallet_attempt_status,pollurl,amount,currency,data')
+        .eq('reference',reference).eq('customerid',actor).is('jobid',null)
+        .eq('provider','PAYNOW').eq('data->>type','wallet_topup').maybeSingle();
       if(error)throw error;
-      if(!payment||payment.customerid!==actor||payment.jobid||payment.provider!=='PAYNOW'||payment.data?.type!=='wallet_topup')fail(404,'Wallet payment not found.');
+      if(!payment)fail(404,'Wallet payment not found.');
+      const explicit = input.recheck === true;
+      if(explicit && (payment.data?.channel !== 'ECOCASH' || payment.currency !== 'USD')) fail(404,'EcoCash wallet payment not found.');
       const status = payment.wallet_attempt_status ?? payment.status;
-      if (!payment.pollurl || ['PAID','FAILED','CANCELLED','APP_CANCELLED','EXPIRED','REFUNDED'].includes(status)) return {success:true,status};
-      const poll=new URL(payment.pollurl); if(poll.protocol!=='https:'||!['paynow.co.zw','www.paynow.co.zw'].includes(poll.hostname))fail(400,'Untrusted Paynow poll URL.');
-      const result=await pollPaynowStatus(paynowClient(), payment.pollurl, paynowFetch);
-      if(String(result.reference)!==reference)fail(502,'Paynow did not return the expected payment reference. Try again later.');
-      const applied=await applyPaynowStatus(String(result.reference),String(result.status),String(result.amount));
+      const mode = walletTopupPollMode(payment.status, status, explicit);
+      if (mode === 'none') return {success:true,status};
+      if (!payment.pollurl) {
+        if (explicit) fail(409,'No Paynow status link is available. If you were charged, contact support with your payment reference. Do not pay again.');
+        return {success:true,status};
+      }
+      let result:Awaited<ReturnType<typeof pollPaynowStatus>>;
+      try { result=await pollPaynowStatus(paynowClient(), payment.pollurl, paynowFetch); }
+      catch { fail(502,'Could not check Paynow right now. No new charge was started.'); }
+      if(result.reference!==reference || result.amount!==Number(payment.amount))fail(502,'Paynow did not return the expected payment reference and amount. No wallet credit was applied.');
+      if (mode === 'confirm-paid') {
+        const confirmed = await reconcileConfirmedWalletTopup(payment,result,applyPaynowStatus);
+        if (confirmed.status === 'PAID') return {success:true,status:'PAID'};
+        // Don't revive a dismissed local attempt for a non-final response.
+        if (!['CANCELLED','FAILED','REFUNDED'].includes(confirmed.status)) return {success:true,status};
+      }
+      const applied=await applyPaynowStatus(result.reference,result.status,result.amount);
       return {success:true,status:applied.status === 'IGNORED' ? payment.status : applied.status};
+
     }
     case 'createPaynowWalletTopup': {
       const actor = authed();
@@ -1387,6 +1538,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(error)throw error;if(!job||job.status!=='PENDING')fail(404,'This booking is no longer accepting quotes.');
       if(job.data?.serviceMode==='VISIT_WASH'&&job.data?.washSiteCleanerId!==actor)fail(404,'This booking is reserved for the selected car wash.');
       if(String(job.data?.isFavoriteRebook)==='true'&&job.data?.preferredCleanerId&&job.data.preferredCleanerId!==actor)fail(404,'This booking was sent to another cleaner.');
+      if(!supportsSpecialty(profile,job)) fail(404,'This service is unavailable to your cleaner account.');
       return await cleanerBookingSummary(job as Json, true);
     }
     case 'nearbyCleanerJobs': {
@@ -1411,7 +1563,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(!ids.length)return {jobs:[]};
       const {data:jobs,error}=await admin.from('jobs').select('id,customerid,category,servicetype,checklist,description,photos,location,scheduledtime,scheduleddatetime,timepreference,bookingmode,budget,biddingexpiresat,estimatedduration,suppliesrequired,suppliesfee,createdat,status,data').in('id',ids).eq('status','PENDING');
       if(error)throw error;
-      const eligibleJobs=(jobs??[]).filter((job:Json)=>(job.data?.serviceMode!=='VISIT_WASH'||job.data?.washSiteCleanerId===actor)&&reviewIds.has(String(job.customerid))===(profile.isreviewaccount===true)&&(String(job.data?.isFavoriteRebook)!=='true'||!job.data?.preferredCleanerId||job.data.preferredCleanerId===actor));
+      const eligibleJobs=(jobs??[]).filter((job:Json)=>supportsSpecialty(profile,job)&&(job.data?.serviceMode!=='VISIT_WASH'||job.data?.washSiteCleanerId===actor)&&reviewIds.has(String(job.customerid))===(profile.isreviewaccount===true)&&(String(job.data?.isFavoriteRebook)!=='true'||!job.data?.preferredCleanerId||job.data.preferredCleanerId===actor));
       const byId=new Map<string,Json>(eligibleJobs.map((job:Json):[string,Json]=>[String(job.id),job]));
       return {jobs:await Promise.all(ids.map(id=>byId.get(id)).filter((job):job is Json=>!!job).map(job=>cleanerBookingSummary(job)))};
     }
@@ -1531,9 +1683,12 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const appleIdentity=(authRecord.user?.identities??[]).find(identity=>identity.provider==='apple');
       const appleSubject=String(appleIdentity?.identity_data?.sub??'');
       const appleAuthorizationCode=text(input.appleAuthorizationCode,4096);
-      const [profileResult,bookingResult]=await Promise.all([admin.from('users').select('balance,earningsbalance,commissionbalance,commissionowed,walletrestricted').eq('id',actor).single(),admin.from('jobs').select('id').or(`customerid.eq.${actor},cleanerid.eq.${actor}`)]);
-      if(profileResult.error)throw profileResult.error;if(bookingResult.error)throw bookingResult.error;
-      const profile=profileResult.data,bookings=bookingResult.data;
+      const [profileResult, bookings] = await Promise.all([
+        admin.from('users').select('balance,earningsbalance,commissionbalance,commissionowed,walletrestricted').eq('id',actor).single(),
+        listAccountBookings(actor),
+      ]);
+      if (profileResult.error) throw profileResult.error;
+      const profile = profileResult.data;
       if(Number(profile?.balance??0)>0||Number(profile?.earningsbalance??0)>0||Number(profile?.commissionbalance??0)>0||Number(profile?.commissionowed??0)>0||profile?.walletrestricted)fail(409,'Settle your wallet balances, commission or wallet restriction before deleting your account.');
       const {error}=await admin.rpc('close_account',{p_user_id:actor});
       if(error){
@@ -1553,15 +1708,16 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         console.error('Account deletion failed during account closure', error.code, error.message);
         fail(503,'Account deletion could not be completed. Please contact support and try again.');
       }
-      const prefixes=[`profile-photos/${actor}`,`verification/${actor}`,`job-photos/${actor}`,`cleaner-portfolio/${actor}`,...(bookings??[]).flatMap((booking:Json)=>[`job-completion/${booking.id}/${actor}`,`chat-photos/${booking.id}/${actor}`,`chat-audio/${booking.id}/${actor}`])];
-      const storage=admin.storage.from('detail-media');
-      for(const prefix of prefixes){
-        const paths:string[]=[];
-        for(let offset=0;offset<10000;offset+=1000){
-          const {data:objects,error:listError}=await storage.list(prefix,{limit:1000,offset});if(listError)throw new ApiError(503,'Could not remove private media. Retry account deletion.');
-          const files=(objects??[]).filter(item=>item.id).map(item=>`${prefix}/${item.name}`);paths.push(...files);if((objects??[]).length<1000)break;
-        }
-        for(let index=0;index<paths.length;index+=100){const {error:removeError}=await storage.remove(paths.slice(index,index+100));if(removeError)throw new ApiError(503,'Could not remove private media. Retry account deletion.');}
+      const prefixes = [
+        ...['profile-photos', 'verification', 'job-photos', 'cleaner-portfolio'].map(folder => `${folder}/${actor}`),
+        ...bookings.flatMap(({ id }) => ['job-completion', 'chat-photos', 'chat-audio', 'support-evidence']
+          .map(folder => `${folder}/${id}/${actor}`)),
+      ];
+      try {
+        await removeAccountMedia(prefixes);
+      } catch (error) {
+        console.error('Account media cleanup failed', error instanceof Error ? error.name : 'UnknownError');
+        fail(503, 'Could not remove private media. Retry account deletion.');
       }
       // Soft deletion anonymizes Auth while preserving UUID references held by
       // retained bookings, support cases, payouts and accounting records.
@@ -1611,6 +1767,41 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       }
       return {success:true,confirmationEmailSent};
     }
+    case 'adminProviderBilling': {
+      await requireAdmin(authed(), undefined, true);
+      const [records, reminders, usage] = await Promise.all([
+        admin.from('provider_billing').select('*').order('due_on'),
+        admin.from('provider_billing_reminders').select('billing_id,due_on,recipient,sent_at,attempts,last_error').order('due_on',{ascending:false}).limit(500),
+        admin.from('usage_snapshots').select('captured_date,provider_meters').order('captured_date',{ascending:false}).limit(30),
+      ]);
+      if(records.error || reminders.error || usage.error) throw records.error ?? reminders.error ?? usage.error;
+      return { records:records.data, reminders:reminders.data, usage:usage.data };
+    }
+    case 'adminSaveProviderBilling': {
+      const actor = authed();
+      await requireAdmin(actor, undefined, true);
+      const id = text(input.id, 36) || crypto.randomUUID();
+      const provider = text(input.provider, 100), keyLabel = text(input.key_label, 100);
+      const due = text(input.due_on, 10), paid = text(input.paid_on, 10) || null;
+      const amount = Number(input.amount), currency = text(input.currency,3).toUpperCase();
+      const recipients = Array.isArray(input.recipients)
+        ? [...new Set(input.recipients.map((value:unknown) => text(value,254).toLowerCase()))] as string[] : [];
+      const dateOk = (value:string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+      if(!provider || !dateOk(due) || (paid && !dateOk(paid)) || !Number.isFinite(amount) || amount<0
+        || !/^[A-Z]{3}$/.test(currency) || recipients.length<1 || recipients.length>10
+        || recipients.some(email=>!/^\S+@[^@\s]+\.[^@\s]+$/.test(email))) fail(400,'Enter a provider, valid dates, amount, currency and reminder recipients.');
+      const {error} = await admin.from('provider_billing').upsert({
+        id,provider,key_label:keyLabel,due_on:due,paid_on:paid,amount,currency,recipients,archived:input.archived===true,paid:input.paid===true,
+      });
+      if(error)throw error;
+      const {error:auditError} = await admin.from('adminauditevents').insert({
+        id:crypto.randomUUID(),actorid:actor,action:'provider_billing_saved',targetid:id,
+        reason:'Provider billing updated',data:{provider,due,paid,amount,currency,archived:input.archived===true},
+      });
+      if(auditError)throw auditError;
+      return {ok:true,id};
+    }
     case 'adminUsage': {
       const actor=authed(); await requireAdmin(actor,undefined,true);
       const {data:snapshot,error:snapshotError}=await admin.from('usage_snapshots').select('captured_at,metrics,provider_meters').order('captured_at',{ascending:false}).limit(1).maybeSingle();
@@ -1628,7 +1819,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const period=['7d','30d','12m'].includes(input.period)?input.period:'30d';
       const start=new Date(Date.now()-(period==='7d'?7:period==='12m'?365:30)*86400000).toISOString();
       const {data,error}=await admin.rpc('admin_marketplace_metrics',{p_start:start});if(error)throw error;
-      const metrics=[{label:'Bookings today',value:Number(data.bookingsToday??0)},{label:'Upcoming bookings',value:Number(data.upcomingBookings??0)},{label:'Completed jobs',value:Number(data.completedJobs??0)},{label:'Cancelled jobs',value:Number(data.cancelledJobs??0)},{label:'Platform revenue',value:Math.round(Number(data.revenue??0)*100),format:'money'},{label:'Verification fees',value:Math.round(Number(data.verificationRevenue??0)*100),format:'money'},{label:'Commission',value:Math.round(Number(data.commissionRevenue??0)*100),format:'money'},{label:'Completed job value',value:Math.round(Number(data.completedJobValue??0)*100),format:'money'},{label:'Active cleaners',value:Number(data.activeCleaners??0)},{label:'Pending payments',value:Number(data.pendingPayments??0)}];
+      const metrics=[{label:'Bookings today',value:Number(data.bookingsToday??0)},{label:'Upcoming bookings',value:Number(data.upcomingBookings??0)},{label:'Completed jobs',value:Number(data.completedJobs??0)},{label:'Cancelled jobs',value:Number(data.cancelledJobs??0)},{label:'Platform revenue',value:Math.round(Number(data.revenue??0)*100),format:'money'},{label:'Verification fees',value:Math.round(Number(data.verificationRevenue??0)*100),format:'money'},{label:'Commission',value:Math.round(Number(data.commissionRevenue??0)*100),format:'money'},{label:'Completed job value',value:Math.round(Number(data.completedJobValue??0)*100),format:'money'},{label:'Available cleaners',value:Number(data.activeCleaners??0)},{label:'Pending payments',value:Number(data.pendingPayments??0)}];
       const revenue=(Array.isArray(data.revenueSeries)?data.revenueSeries:[]).map((point:Json)=>({...point,amount:Math.round(Number(point.amount??0)*100)}));
       const attention=(Array.isArray(data.attention)?data.attention:[]).map((item:Json)=>({...item,caseId:item.caseId??item.id}));
       return {asOf:new Date().toISOString(),timezone:'Africa/Harare',currency:'USD',metrics,revenue,attention};
@@ -1733,7 +1924,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         didit,
         finance:canReadFinance?{balances:{wallet:profile.balance,earnings:profile.earningsbalance,commissionCredit:profile.commissionbalance,commissionDue:profile.commissionowed},payments:paymentRows,walletTransactions:walletRows,commissions:commissionRows}:null,
         support:canReadSupport?{cases:supportResult.data??[],messages:chatMessages,messagesNextCursor:(chatMessages.length)===100?{createdAt:chatMessages.at(-1)?.createdat,id:chatMessages.at(-1)?.id}:null}:null,
-        permissions:{finance:canReadFinance,support:canReadSupport,bookingEvents:canReadBookingEvents},
+        permissions:{finance:canReadFinance,financeWrite:isElevated||permissions.has('finance.write'),support:canReadSupport,bookingEvents:canReadBookingEvents},
         timeline:timeline.slice(0,300),
       };
     }
@@ -1778,18 +1969,19 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
           admin.from('configuration').select('value').eq('key','beta').maybeSingle(),
         ]);
         if(operationsError)throw operationsError;if(betaError)throw betaError;
-        return {...(operations?.value??{switches:{},supportCopy:''}),voiceCallLimitSeconds:voiceCallLimitSeconds(operations?.value?.voiceCallLimitSeconds),commissionDebtLimit:Number(operations?.value?.commissionDebtLimit)||10,bookingEnabled:beta?.value?.bookingEnabled===true};
+        return {...(operations?.value??{switches:{},supportCopy:''}),voiceCallLimitSeconds:voiceCallLimitSeconds(operations?.value?.voiceCallLimitSeconds),commissionDebtLimit:Number(operations?.value?.commissionDebtLimit)||10,bookingEnabled:beta?.value?.bookingEnabled===true,specialtyServicesEnabled:beta?.value?.specialtyServicesEnabled===true};
       }
       const table:Record<string,string>={bookings:'jobs',customers:'users',cleaners:'users',payments:'payments',products:'productsales',analytics:'reportingaggregates',support:'supportcases',waitlist:'betawaitlist'};
       const target=table[module]; if(!target)fail(400,'Unknown dashboard module.');
       const requestedPageSize=Number(input.pageSize??25),pageSize=Number.isFinite(requestedPageSize)?Math.min(100,Math.max(1,Math.floor(requestedPageSize))):25;
       let q=admin.from(target).select('*').order('createdat',{ascending:false}).order('id',{ascending:false}).limit(pageSize+1);
-      if(module==='customers')q=q.eq('role','CUSTOMER'); if(module==='cleaners')q=q.eq('role','CLEANER');
+      if(module==='customers')q=q.eq('role','CUSTOMER');
       const filters=input.filters&&typeof input.filters==='object'?input.filters as Json:{};
+      if(module==='cleaners')scopeAdminCleanerRoster(q,text(filters.Roster,30).toUpperCase());
       const status=text(filters.Status,30).toUpperCase();
       const allowedStatuses:Record<string,string[]>={bookings:['PENDING','CONFIRMED','ASSIGNED','EN_ROUTE','IN_PROGRESS','COMPLETED','CANCELLED'],cleaners:['AVAILABLE','BUSY','OFFLINE'],payments:['INITIATING','PENDING','CAPTURED','AUTHORIZED','ESCROWED','DELIVERED','PAID','DISPUTED','FAILED','REFUNDED'],products:['PENDING','PAID','CANCELLED'],support:['OPEN','URGENT','IN_PROGRESS','RESOLVED','CLOSED'],waitlist:['PENDING','CONFIRMED','UNSUBSCRIBED']};
       if(status&&allowedStatuses[module]?.includes(status))q=q.eq('status',status);
-      const service=text(filters.Service,60).toUpperCase();if(service==='HOUSE'||service==='CAR'){if(module==='bookings')q=q.eq('category',service);else if(module==='cleaners')q=q.contains('servicecategories',[service]);}
+      const service=text(filters.Service,60).toUpperCase();if(['HOUSE','CAR','LAUNDRY','CARPET'].includes(service)){if(module==='bookings')q=q.eq('category',service);else if(module==='cleaners')q=q.contains('servicecategories',[service]);}
       const verification=text(filters.Verification,30).toUpperCase();if(verification&&module==='cleaners')q=q.eq('verificationstatus',verification);
       const cleanerState=text(filters.Status,30).toUpperCase();if(cleanerState&&module==='cleaners'&&['AVAILABLE','BUSY','OFFLINE'].includes(cleanerState))q=q.eq('status',cleanerState);
       const accountState=text(filters['Account state'],30).toUpperCase();if(accountState==='SUSPENDED'&&module==='customers')q=q.or('isbanned.eq.true,issuspended.eq.true');else if(accountState==='ACTIVE'&&module==='customers')q=q.eq('isbanned',false).eq('issuspended',false);
@@ -1835,7 +2027,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const rows=page.map((row:Json)=>{
         if(module==='waitlist')return {id:row.id,participantType:row.participanttype,fullName:row.fullname,email:row.email,phone:row.phone,country:row.country,city:row.city,area:row.area,preferredLanguage:row.preferredlanguage,serviceInterest:row.serviceinterest,marketingEmailPermission:row.marketingemailpermission,status:row.status,createdAt:row.createdat};
         if(module==='customers')return {id:row.id,createdAt:row.createdat,Customer:row.displayname??'Customer',Contact:[row.email,row.phone].filter(Boolean).join(' · '),State:row.isbanned?'SUSPENDED':row.issuspended?'SUSPENDED':'ACTIVE',Joined:row.createdat?new Date(row.createdat).toLocaleDateString('en-US',{timeZone:'Africa/Harare'}):'—'};
-        if(module==='cleaners')return {id:row.id,createdAt:row.createdat,Cleaner:row.displayname??'Cleaner',Verification:row.verificationstatus??'PENDING',Coverage:row.servicearea??'—',Availability:row.status??'OFFLINE',Assignments:row.jobscompleted??0,Rating:row.ratingaverage??0,Earnings:'Restricted'};
+        if(module==='cleaners')return {id:row.id,createdAt:row.createdat,Cleaner:row.displayname??'Cleaner',Mode:row.role==='CLEANER'?'Cleaner':'Customer',canDeactivate:row.role==='CLEANER',Verification:row.verificationstatus??'PENDING',Coverage:row.servicearea??'—',Availability:row.role==='CLEANER'?(row.status??'OFFLINE'):'OFFLINE',Assignments:row.jobscompleted??0,Rating:row.ratingaverage??0,Earnings:'Restricted'};
         if(module==='payments'){const refund=paymentRefunds.get(row.id);return {id:row.id,createdAt:row.createdat,Payment:row.reference??row.id,Booking:row.jobid??'—',Customer:row.customerid??'—',Captured:['ESCROWED','DELIVERED','PAID','DISPUTED','REFUNDED'].includes(row.status)?row.amount:0,Refunded:refund?refund.confirmed:Number(row.data?.refundSummary?.confirmedAmount??0),'Refund request':refund?.latest?`${Number(refund.latest.amount).toFixed(2)} ${refund.latest.status}`:'—','Processor ref':row.reference??'—',Status:row.status};}
         if(module==='bookings')return {id:row.id,createdAt:row.createdat,Booking:row.id,Customer:row.customername??row.customerid??'—',Cleaner:row.cleanername??row.cleanerid??'—',Service:row.servicetype??row.category??'—',Scheduled:row.scheduleddatetime??row.scheduledtime??'—',Status:row.status,Payment:row.paymentstatus??row.paymentmethod??'—'};
         if(module==='support'){
@@ -1857,6 +2049,37 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       });
       return {rows,nextCursor:(data?.length??0)>pageSize?rows.at(-1)?.id??null:null};
     }
+    case 'adminRecheckPaynowTopup': {
+      const actor=authed();
+      await requireAdmin(actor,'users.manage');
+      await requireAdmin(actor,'finance.write');
+      await requireRecentAdminAuth(actor);
+      await enforceRateLimit(request,actor,'admin_paynow_topup_recheck',12,3600);
+
+      const paymentId=text(input.paymentId,80), userId=text(input.userId,80);
+      if(!/^topup_[0-9a-f]{32}$/i.test(paymentId)||!(/^[0-9a-f-]{36}$/i.test(userId)))fail(400,'Select a valid wallet top-up.');
+      const {data:payment,error}=await admin.from('payments')
+        .select('id,customerid,jobid,provider,reference,amount,currency,status,pollurl,data')
+        .eq('id',paymentId).eq('customerid',userId).eq('provider','PAYNOW').is('jobid',null).maybeSingle();
+      if(error)throw error;
+      if(!payment||payment.data?.type!=='wallet_topup'||payment.data?.channel!=='ECOCASH'||payment.currency!=='USD')fail(404,'EcoCash wallet top-up not found for this user.');
+      if(payment.status==='PAID')return {status:'PAID',applied:false};
+      if(!['INITIATING','PENDING'].includes(payment.status))fail(409,'This payment is no longer pending in Detail. Review its final status in Paynow.');
+      if(!payment.pollurl)fail(409,'This payment has no Paynow status link. Verify it with Paynow support; do not charge the customer again.');
+
+      const {error:auditError}=await admin.from('adminauditevents').insert({
+        id:crypto.randomUUID(), action:'recheck_paynow_wallet_topup', actorid:actor, targetid:payment.id,
+        reason:'Recheck this EcoCash wallet top-up with Paynow', data:{userId},
+      });
+      if(auditError)throw auditError;
+      const pollUrl=trustedPaynowUrl(payment.pollurl);
+      let result:Awaited<ReturnType<typeof pollPaynowStatus>>;
+      try{result=await pollPaynowStatus(paynowClient(),pollUrl,paynowFetch);}
+      catch{fail(502,'Could not verify this payment with Paynow. No new charge was started.');}
+      try{return await reconcileConfirmedWalletTopup(payment,result,applyPaynowStatus);}
+      catch(cause){if(cause instanceof Error&&cause.message.includes('No wallet credit'))fail(409,cause.message);
+        fail(502,'Could not apply the Paynow result. Refresh Finance before retrying; no new charge was started.');}
+    }
     case 'adminWaitlistQuery': {
       const actor=authed(); await requireAdmin(actor,'marketing.read');
       const cursor=text(input.cursor,100); let q=admin.from('betawaitlist').select('*').order('createdat',{ascending:false}).limit(51);
@@ -1877,10 +2100,10 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(!targetId && action!=='update_kill_switch')fail(400,'Select a specific record before applying this action.');
       const now=new Date().toISOString();
       if(action==='update_kill_switch'){
-        const keyName=text(input.key,40);if(!['maintenance','bookingCreation','bidAcceptance','payments','supportCopy','bookingLaunch','voiceCallLimitSeconds','commissionDebtLimit'].includes(keyName))fail(400,'Unknown setting.');
-        if(keyName==='bookingLaunch'){
+        const keyName=text(input.key,40);if(!['maintenance','bookingCreation','bidAcceptance','payments','supportCopy','bookingLaunch','specialtyServicesEnabled','voiceCallLimitSeconds','commissionDebtLimit'].includes(keyName))fail(400,'Unknown setting.');
+        if(keyName==='bookingLaunch'||keyName==='specialtyServicesEnabled'){
           const {data:current,error:readError}=await admin.from('configuration').select('value').eq('key','beta').maybeSingle();if(readError)throw readError;
-          const value={...(current?.value??{}),bookingEnabled:input.value===true};
+          const value={...(current?.value??{}),[keyName==='bookingLaunch'?'bookingEnabled':keyName]:input.value===true};
           const {error:updateError}=await admin.from('configuration').upsert({key:'beta',value,updatedby:actor,updatedat:now});if(updateError)throw updateError;
         }else{
           const {data:current,error:readError}=await admin.from('configuration').select('value').eq('key','operations').maybeSingle();if(readError)throw readError;
@@ -1901,7 +2124,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         const state=input.state==='ACTIVE'?'ACTIVE':'SUSPENDED';
         const {data:profile,error}=await admin.from('users').select('role').eq('id',userId).maybeSingle();
         if(error)throw error;if(!profile)fail(404,'User account not found.');
-        if(profile.role==='CLEANER' && action!=='change_account_state') {
+        if(action!=='change_account_state') {
+          if(profile.role!=='CLEANER')fail(409,'This account is not currently in Cleaner mode.');
           const {error:updateError}=await admin.from('users').update({issuspended:true,status:'OFFLINE',updatedat:now}).eq('id',userId);if(updateError)throw updateError;
         } else { const {error:updateError}=await admin.from('users').update({isbanned:state==='SUSPENDED',issuspended:state==='SUSPENDED',...(profile.role==='CLEANER'?{status:'OFFLINE'}:{}),updatedat:now}).eq('id',userId);if(updateError)throw updateError;const {error:authError}=await admin.auth.admin.updateUserById(userId,{ban_duration:state==='SUSPENDED'?'876000h':'none'});if(authError)throw authError; }
       } else if(action==='review_didit_kyc') {

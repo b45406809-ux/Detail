@@ -77,13 +77,26 @@ const STATUS_LABELS: Record<string, string> = {
   COMPLETED: 'Cleaning Completed',
 };
 
-const PROGRESS_STEPS: { status: string; label: string }[] = [
-  { status: 'ASSIGNED', label: 'En Route' },
-  { status: 'EN_ROUTE', label: 'En Route' },
-  { status: 'IN_PROGRESS', label: 'Arrived' },
-  { status: 'IN_PROGRESS', label: 'Cleaning' },
-  { status: 'COMPLETED', label: 'Review' },
-];
+function BookingProgress({ job, visitWash }: { job: Job; visitWash: boolean }) {
+  const response = job.data?.customerCompletionResponse?.status;
+  const current = job.status === 'COMPLETED' ? 4 : job.status === 'IN_PROGRESS' ? 3
+    : job.status === 'ARRIVED' || (job.status === 'EN_ROUTE' && job.arrivalAt) ? 2 : job.status === 'EN_ROUTE' ? 1 : job.status === 'ASSIGNED' ? 0 : -1;
+  const finalLabel = response === 'DISPUTED' ? 'Issue reported' : response === 'CONFIRMED' || job.rating != null
+    ? 'Confirmed' : current === 4 ? 'Awaiting review' : 'Review';
+  const labels = ['Assigned', visitWash ? 'On the way' : 'En route', visitWash ? 'Checked in' : 'Arrived',
+    visitWash ? 'Washing' : 'Cleaning', finalLabel];
+  return <View className="w-full flex-row items-start mb-4">
+    {labels.map((label, index) => (
+      <View key={index} className="flex-1 items-center">
+        {index > 0 && <View className={`absolute left-[-50%] right-[50%] top-3 h-0.5 ${index <= current ? 'bg-accent' : 'bg-ink/10'}`} />}
+        <View className={`w-6 h-6 rounded-full items-center justify-center ${index <= current ? 'bg-accent' : 'bg-surface-muted'}`}>
+          <Text className={`text-[10px] font-black ${index <= current ? 'text-white' : 'text-ink/50'}`}>{index + 1}</Text>
+        </View>
+        <Text className="text-[9px] text-center font-bold mt-1 text-ink">{label}</Text>
+      </View>
+    ))}
+  </View>;
+}
 
 const CLEANER_NEXT_STATUS: Partial<Record<string, { status: JobStatus; label: string }>> = {
   ASSIGNED: { status: JobStatus.EN_ROUTE, label: "I'm On My Way" },
@@ -221,7 +234,7 @@ export default function TrackingScreen() {
           setJobLoadState('READY');
           if (data.status === JobStatus.COMPLETED && step === 'TRACKING') {
             const completionResponse = data.data?.customerCompletionResponse?.status;
-            if (isCustomer && data.completionSubmittedAt && !data.customerResponseAt) return;
+            if (data.completionSubmittedAt && !data.customerResponseAt) return;
             if (!isCustomer) setStep('SUCCESS');
             else if (completionResponse === 'DISPUTED' || data.rating != null) setStep('SUCCESS');
             else setStep('PAYMENT');
@@ -417,7 +430,7 @@ export default function TrackingScreen() {
     if (!next) return;
     setIsSubmitting(true);
     try {
-      if(job?.status===JobStatus.EN_ROUTE&&!job.arrivalAt){
+      if(job?.status===JobStatus.EN_ROUTE&&!job.arrivalAt&&!(job.data?.handoff?.received)){
         const location=await Location.getCurrentPositionAsync({accuracy:Location.Accuracy.High});
         await callFunction('markBookingArrived',{jobId,idempotencyKey:`arrival-${jobId}`,latitude:location.coords.latitude,longitude:location.coords.longitude});
       }
@@ -473,7 +486,7 @@ export default function TrackingScreen() {
 
   if (!job) {
     return (
-      <View className="flex-1 items-center justify-center bg-white px-8">
+      <View className="flex-1 items-center justify-center bg-surface px-8">
         {jobLoadState === 'LOADING' ? <ActivityIndicator color="#3906D2" size="large" /> : <>
           <Text className="font-display font-black text-ink text-lg text-center">{jobLoadState === 'MISSING' ? 'Booking unavailable' : 'Could not load booking'}</Text>
           <Text className="font-sans text-ink/60 text-center mt-2">{jobLoadState === 'MISSING' ? 'This booking may have been removed or you may not have access.' : 'Check your connection and try again.'}</Text>
@@ -488,6 +501,19 @@ export default function TrackingScreen() {
     );
   }
 
+  const transport = job.checklist?.category === 'LAUNDRY' || job.checklist?.category === 'CARPET'
+    ? job.checklist.transport : 'ON_SITE';
+  const handoff = job.data?.handoff;
+  const isTransport = transport !== 'ON_SITE';
+  const handoffStep = !handoff?.received && ['ASSIGNED','EN_ROUTE'].includes(job.status) ? 'received'
+    : !handoff?.returned && job.status === 'IN_PROGRESS' ? 'returned' : null;
+  const recordHandoff = async () => {
+    if (!handoffStep) return;
+    setIsSubmitting(true);
+    try { await callFunction('recordBookingHandoff', { jobId, step: handoffStep }); }
+    catch (error) { appAlert('Could not record handoff', (error as Error).message); }
+    finally { setIsSubmitting(false); }
+  };
   const routeOrigin=isCustomer?job.cleanerLocation:profile?.location;
   // Stored locations can be empty ({}) when a cleaner is offline; only draw real points.
   const originPoint=mapPoint(routeOrigin);
@@ -498,7 +524,8 @@ export default function TrackingScreen() {
 
   if (step === 'SUCCESS') {
     return (
-      <SafeAreaView className="flex-1 bg-white items-center justify-center px-6">
+      <SafeAreaView className="flex-1 bg-surface items-center justify-center px-6">
+        <BookingProgress job={job} visitWash={isVisitWash} />
         <View className="w-24 h-24 bg-emerald-50 rounded-4xl items-center justify-center mb-6">
           <CheckCircle size={48} color="#0FB77A" />
         </View>
@@ -524,7 +551,7 @@ export default function TrackingScreen() {
 
   if (step === 'RATING') {
     return (
-      <SafeAreaView className="flex-1 bg-white">
+      <SafeAreaView className="flex-1 bg-surface">
         <View className="flex-1 px-6 pt-12 pb-10">
           <Text className="text-3xl font-display font-black text-ink text-center mb-2">Rate your cleaner</Text>
           <Text className="font-sans text-base text-ink/50 font-medium text-center mb-10">How was {job.cleanerName ?? 'your cleaner'}?</Text>
@@ -571,7 +598,7 @@ export default function TrackingScreen() {
 
   if (step === 'PAYMENT') {
     return (
-      <SafeAreaView className="flex-1 bg-white">
+      <SafeAreaView className="flex-1 bg-surface">
         <View className="flex-1 px-6 pt-12 pb-10">
           <Text className="text-3xl font-display font-black text-ink mb-2">Pay your cleaner directly</Text>
           <Text className="font-sans text-base text-ink/50 font-medium mb-8">
@@ -602,7 +629,7 @@ export default function TrackingScreen() {
 
   // Main TRACKING view
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-surface">
       {IS_DEMO || !IS_MAPBOX_AVAILABLE ? (
         <MapPlaceholder style={{ flex: 1 }} />
       ) : mapRegion ? (
@@ -676,11 +703,11 @@ export default function TrackingScreen() {
 
       <GlassSheet style={{ position: 'absolute', bottom: 0, left: 0, right: 0, paddingBottom: 24 }}>
         {isCustomer&&job.status===JobStatus.COMPLETED&&job.completionSubmittedAt&&!job.customerResponseAt&&(
-          <View className="bg-white rounded-2xl border border-accent/20 p-4 mb-4"><Text className="font-display font-black text-ink">Was the cleaning completed as requested?</Text><Text className="font-sans text-xs text-ink/50 mt-1 mb-3">You have {Number(job.directCommissionPolicyVersion)===1?'48':'24'} hours to confirm or report a problem.</Text><View className="flex-row gap-3"><TouchableOpacity disabled={isSubmitting} onPress={()=>setShowCompletionDispute(true)} className="flex-1 rounded-xl bg-rose-50 border border-rose-200 p-3 items-center"><Text className="font-display font-black text-rose-700">Report an issue</Text></TouchableOpacity><TouchableOpacity disabled={isSubmitting} onPress={()=>submitCompletionResponse('CONFIRMED')} className="flex-1 rounded-xl bg-accent p-3 items-center"><Text className="font-display font-black text-white">Confirm completed</Text></TouchableOpacity></View></View>
+          <View className="bg-surface rounded-2xl border border-accent/20 p-4 mb-4"><Text className="font-display font-black text-ink">Was the cleaning completed as requested?</Text><Text className="font-sans text-xs text-ink/50 mt-1 mb-3">You have {Number(job.directCommissionPolicyVersion)===1?'48':'24'} hours to confirm or report a problem.</Text><View className="flex-row gap-3"><TouchableOpacity disabled={isSubmitting} onPress={()=>setShowCompletionDispute(true)} className="flex-1 rounded-xl bg-rose-50 border border-rose-200 p-3 items-center"><Text className="font-display font-black text-rose-700">Report an issue</Text></TouchableOpacity><TouchableOpacity disabled={isSubmitting} onPress={()=>submitCompletionResponse('CONFIRMED')} className="flex-1 rounded-xl bg-accent p-3 items-center"><Text className="font-display font-black text-white">Confirm completed</Text></TouchableOpacity></View></View>
         )}
-        {isCustomer&&job.bookingMode==='INSTANT'&&job.status==='PENDING'&&<View className="bg-white rounded-2xl border border-accent/20 p-4 mb-4"><Text className="font-display font-black text-ink">{instantCleanerAccepted?'A cleaner accepted your request':'Finding a nearby cleaner'}</Text><Text className="font-sans text-xs text-ink/50 mt-1">Only verified cleaners who are online and within their travel radius receive your request. You will review the quote before confirming the booking.</Text>{instantCleanerAccepted&&<TouchableOpacity onPress={()=>router.push({pathname:'/booking/offers',params:{jobId:job.id}})} className="mt-3 rounded-xl bg-accent px-4 py-3 items-center"><Text className="font-display font-black text-white">Review quote</Text></TouchableOpacity>}{job.matchExpiresAt&&Date.parse(job.matchExpiresAt)<=Date.now()&&!instantCleanerAccepted&&<Text className="font-sans text-xs text-rose-600 mt-2">No cleaner has accepted yet. You can cancel this request and create a scheduled booking.</Text>}</View>}
+        {isCustomer&&job.bookingMode==='INSTANT'&&job.status==='PENDING'&&<View className="bg-surface rounded-2xl border border-accent/20 p-4 mb-4"><Text className="font-display font-black text-ink">{instantCleanerAccepted?'A cleaner accepted your request':'Finding a nearby cleaner'}</Text><Text className="font-sans text-xs text-ink/50 mt-1">Only verified cleaners who are online and within their travel radius receive your request. You will review the quote before confirming the booking.</Text>{instantCleanerAccepted&&<TouchableOpacity onPress={()=>router.push({pathname:'/booking/offers',params:{jobId:job.id}})} className="mt-3 rounded-xl bg-accent px-4 py-3 items-center"><Text className="font-display font-black text-white">Review quote</Text></TouchableOpacity>}{job.matchExpiresAt&&Date.parse(job.matchExpiresAt)<=Date.now()&&!instantCleanerAccepted&&<Text className="font-sans text-xs text-rose-600 mt-2">No cleaner has accepted yet. You can cancel this request and create a scheduled booking.</Text>}</View>}
         {isCustomer&&job.bookingMode==='INSTANT'&&job.status==='CANCELLED'&&job.instantMatchingExpired&&<View className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4"><Text className="font-display font-black text-amber-900">This instant request has expired</Text><Text className="font-sans text-xs text-amber-800 mt-1">No cleaner accepted in time, or the accepted offer was not confirmed. Create a new booking to try again.</Text><TouchableOpacity onPress={()=>router.replace('/booking/create')} className="mt-3 rounded-xl bg-accent px-4 py-3 items-center"><Text className="font-display font-black text-white">Create another booking</Text></TouchableOpacity></View>}
-        {rescheduleProposal&&<View className="bg-violet-50 border border-violet-200 rounded-2xl p-4 mb-4"><Text className="font-display font-black text-violet-950">Proposed booking time</Text><Text className="font-sans text-sm text-violet-900 mt-1">{new Date(rescheduleProposal.proposedDateTime).toLocaleString()}</Text>{rescheduleProposal.status==='PENDING'&&Date.parse(rescheduleProposal.expiresAt)>Date.now()?user?.uid===rescheduleProposal.recipientId?<><Text className="font-sans text-xs text-violet-800 mt-2">The other participant proposed this change. The existing time stays in place until you respond.</Text><View className="flex-row gap-3 mt-3"><TouchableOpacity disabled={isSubmitting} onPress={()=>respondToReschedule(false)} className="flex-1 rounded-xl bg-white border border-violet-200 p-3 items-center"><Text className="font-display font-black text-violet-900">Decline</Text></TouchableOpacity><TouchableOpacity disabled={isSubmitting} onPress={()=>respondToReschedule(true)} className="flex-1 rounded-xl bg-accent p-3 items-center"><Text className="font-display font-black text-white">Accept new time</Text></TouchableOpacity></View></>:<Text className="font-sans text-xs text-violet-800 mt-2">Waiting for the other participant to respond. The current time is still confirmed.</Text>:rescheduleProposal.status==='ACCEPTED'?<Text className="font-sans text-xs text-emerald-800 mt-2">Accepted. The booking time has been updated.</Text>:<Text className="font-sans text-xs text-slate-600 mt-2">{rescheduleProposal.status==='DECLINED'?'Declined. The original time remains in place.':'This proposal expired. The original time remains in place.'}</Text>}</View>}
+        {rescheduleProposal&&<View className="bg-violet-50 border border-violet-200 rounded-2xl p-4 mb-4"><Text className="font-display font-black text-violet-950">Proposed booking time</Text><Text className="font-sans text-sm text-violet-900 mt-1">{new Date(rescheduleProposal.proposedDateTime).toLocaleString()}</Text>{rescheduleProposal.status==='PENDING'&&Date.parse(rescheduleProposal.expiresAt)>Date.now()?user?.uid===rescheduleProposal.recipientId?<><Text className="font-sans text-xs text-violet-800 mt-2">The other participant proposed this change. The existing time stays in place until you respond.</Text><View className="flex-row gap-3 mt-3"><TouchableOpacity disabled={isSubmitting} onPress={()=>respondToReschedule(false)} className="flex-1 rounded-xl bg-surface border border-violet-200 p-3 items-center"><Text className="font-display font-black text-violet-900">Decline</Text></TouchableOpacity><TouchableOpacity disabled={isSubmitting} onPress={()=>respondToReschedule(true)} className="flex-1 rounded-xl bg-accent p-3 items-center"><Text className="font-display font-black text-white">Accept new time</Text></TouchableOpacity></View></>:<Text className="font-sans text-xs text-violet-800 mt-2">Waiting for the other participant to respond. The current time is still confirmed.</Text>:rescheduleProposal.status==='ACCEPTED'?<Text className="font-sans text-xs text-emerald-800 mt-2">Accepted. The booking time has been updated.</Text>:<Text className="font-sans text-xs text-ink/65 mt-2">{rescheduleProposal.status==='DECLINED'?'Declined. The original time remains in place.':'This proposal expired. The original time remains in place.'}</Text>}</View>}
         {isCustomer&&job.customerResponseAt&&<Text className="font-sans text-xs text-ink/50 mb-4">Your completion response has been recorded.</Text>}
         {isCustomer && etaMinutes != null && (
           <View className="flex-row items-center justify-between mb-4">
@@ -694,7 +721,7 @@ export default function TrackingScreen() {
           </View>
         )}
 
-        {job.location&&['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job.status))&&(isCustomer||isCleaner)&&<TouchableOpacity accessibilityRole="button" onPress={()=>{const target=`${job.location.lat},${job.location.lng}`;Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable',`Open maps and search for ${job.location.address}.`));}} className="flex-row items-center gap-3 rounded-2xl border border-accent/15 bg-white p-4 mb-4"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{isVisitWash?String(job.washSiteName||'Selected car wash'):'Job location'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location.address||'Booking address'}</Text><Text className="font-sans text-xs text-accent mt-1">{isVisitWash?(isCustomer?'Get driving directions to the car wash':'Your car wash location'):isCleaner?'Open driving directions':'View destination'}</Text></View><Navigation size={18} color="#3906D2"/></TouchableOpacity>}
+        {transport !== 'CUSTOMER' && job.location&&['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job.status))&&(isCustomer||isCleaner)&&<TouchableOpacity accessibilityRole="button" onPress={()=>{const target=`${job.location.lat},${job.location.lng}`;Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable',`Open maps and search for ${job.location.address}.`));}} className="flex-row items-center gap-3 rounded-2xl border border-accent/15 bg-surface p-4 mb-4"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{isVisitWash?String(job.washSiteName||'Selected car wash'):'Job location'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location.address||'Booking address'}</Text><Text className="font-sans text-xs text-accent mt-1">{isVisitWash?(isCustomer?'Get driving directions to the car wash':'Your car wash location'):isCleaner?'Open driving directions':'View destination'}</Text></View><Navigation size={18} color="#3906D2"/></TouchableOpacity>}
 
         <View className="flex-row items-center gap-4 bg-white/60 rounded-3xl p-4 mb-4 border border-white">
           <View className="relative">
@@ -748,7 +775,7 @@ export default function TrackingScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Ask ${job.cleanerName ?? 'your previous cleaner'} to repeat this job for a target of $${Number(job.price).toFixed(2)}`}
             activeOpacity={0.85}
-            className="flex-row items-center gap-3 bg-white rounded-2xl border border-accent/20 p-4 mb-4"
+            className="flex-row items-center gap-3 bg-surface rounded-2xl border border-accent/20 p-4 mb-4"
           >
             <View className="w-10 h-10 rounded-2xl bg-accent/10 items-center justify-center">
               {isRebooking ? <ActivityIndicator color="#3906D2" /> : <RotateCcw size={18} color="#3906D2" />}
@@ -762,26 +789,18 @@ export default function TrackingScreen() {
           </TouchableOpacity>
         )}
 
-        {/* Live progress stepper */}
-        <View className="flex-row items-center justify-between mb-4 px-1">
-          {PROGRESS_STEPS.filter((s, i, arr) => arr.findIndex((x) => x.label === s.label) === i).map((s, i, arr) => {
-            const order = ['ASSIGNED', 'EN_ROUTE', 'IN_PROGRESS', 'IN_PROGRESS', 'COMPLETED'];
-            const currentIdx = order.indexOf(job.status);
-            const stepIdx = order.indexOf(s.status);
-            const done = currentIdx >= stepIdx;
-            return (
-              <React.Fragment key={s.label}>
-                <View className="items-center">
-                  <View className={`w-6 h-6 rounded-full items-center justify-center ${done ? 'bg-accent' : 'bg-ink/10'}`}>
-                    <Text className={`text-[10px] font-black ${done ? 'text-white' : 'text-ink/30'}`}>{i + 1}</Text>
-                  </View>
-                  <Text className={`text-[9px] font-bold mt-1 ${done ? 'text-ink' : 'text-ink/30'}`}>{isVisitWash?({'En Route':'On The Way',Arrived:'Checked In',Cleaning:'Washing'} as Record<string,string>)[s.label]??s.label:s.label}</Text>
-                </View>
-                {i < arr.length - 1 && <View className={`flex-1 h-0.5 mx-1 ${done ? 'bg-accent' : 'bg-ink/10'}`} />}
-              </React.Fragment>
-            );
-          })}
-        </View>
+        <BookingProgress job={job} visitWash={isVisitWash} />
+
+        {isTransport && <View className="bg-surface-muted rounded-2xl p-4 mb-4 gap-2">
+          <Text className="font-display text-ink">{transport === 'CLEANER' ? 'Cleaner pickup and return' : 'Customer drop-off and collection'}</Text>
+          {transport === 'CUSTOMER' && <Text className="text-ink">Use booking chat to agree on the cleaner’s drop-off and collection address.</Text>}
+          <Text className="text-ink">{handoff?.returned ? 'Items handed back' : handoff?.received ? 'Items received' : 'Waiting for handoff'}</Text>
+          {isCleaner && handoffStep && <TouchableOpacity accessibilityRole="button" disabled={isSubmitting} onPress={recordHandoff} className="bg-accent p-3 rounded-xl">
+            <Text className="text-white">{handoffStep === 'received'
+              ? transport === 'CLEANER' ? 'Confirm pickup' : 'Confirm receipt'
+              : transport === 'CLEANER' ? 'Confirm return' : 'Confirm customer collection'}</Text>
+          </TouchableOpacity>}
+        </View>}
 
         {/* Job Photos quick access row */}
         {((job.photos && job.photos.length > 0) || (job.completionPhotos && job.completionPhotos.length > 0)) && (
@@ -856,7 +875,7 @@ export default function TrackingScreen() {
                 onPress={() => handleUploadDonePhoto(false)}
                 disabled={isUploadingDonePhoto}
                 activeOpacity={0.8}
-                className="flex-1 py-2.5 rounded-xl bg-white border border-accent/30 items-center justify-center flex-row gap-2"
+                className="flex-1 py-2.5 rounded-xl bg-surface border border-accent/30 items-center justify-center flex-row gap-2"
               >
                 {isUploadingDonePhoto ? (
                   <ActivityIndicator color="#3906D2" size="small" />
@@ -871,7 +890,7 @@ export default function TrackingScreen() {
           </View>
         )}
 
-        {isCleaner && CLEANER_NEXT_STATUS[job.status] && (
+        {isCleaner && CLEANER_NEXT_STATUS[job.status] && !(isTransport && job.status !== 'ASSIGNED' && handoffStep) && (
           <TouchableOpacity
             onPress={handleCleanerStatusUpdate}
             disabled={isSubmitting}
@@ -881,7 +900,7 @@ export default function TrackingScreen() {
             {isSubmitting ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text className="text-white font-display font-black text-sm uppercase tracking-widest">{job.status===JobStatus.EN_ROUTE?job.arrivalAt?(isVisitWash?'Start Washing':'Start Cleaning'):(isVisitWash?'Customer Has Arrived':"I've Arrived"):isVisitWash&&job.status===JobStatus.ASSIGNED?'Ready For Customer':CLEANER_NEXT_STATUS[job.status]!.label}</Text>
+              <Text className="text-white font-display font-black text-sm uppercase tracking-widest">{job.status===JobStatus.EN_ROUTE?(job.arrivalAt||handoff?.received)?(isVisitWash?'Start Washing':'Start Cleaning'):(isVisitWash?'Customer Has Arrived':"I've Arrived"):isVisitWash&&job.status===JobStatus.ASSIGNED?'Ready For Customer':CLEANER_NEXT_STATUS[job.status]!.label}</Text>
             )}
           </TouchableOpacity>
         )}
@@ -919,7 +938,7 @@ export default function TrackingScreen() {
         onRequestClose={() => setShowPhotosModal(false)}
       >
         <View className="flex-1 justify-center bg-[#150256]/55 px-5">
-          <View className="bg-white rounded-[28px] px-6 pt-6 pb-6 max-h-[85%]">
+          <View className="bg-surface rounded-[28px] px-6 pt-6 pb-6 max-h-[85%]">
             <View className="flex-row items-center justify-between mb-4">
               <Text className="text-xl font-display font-black text-ink">Job Photos</Text>
               <TouchableOpacity
@@ -935,7 +954,7 @@ export default function TrackingScreen() {
               <TouchableOpacity
                 onPress={() => setPhotoTab('BEFORE')}
                 className={`flex-1 py-2.5 rounded-xl items-center ${
-                  photoTab === 'BEFORE' ? 'bg-white shadow-sm' : ''
+                  photoTab === 'BEFORE' ? 'bg-surface shadow-sm' : ''
                 }`}
               >
                 <Text
@@ -949,7 +968,7 @@ export default function TrackingScreen() {
               <TouchableOpacity
                 onPress={() => setPhotoTab('AFTER')}
                 className={`flex-1 py-2.5 rounded-xl items-center ${
-                  photoTab === 'AFTER' ? 'bg-white shadow-sm' : ''
+                  photoTab === 'AFTER' ? 'bg-surface shadow-sm' : ''
                 }`}
               >
                 <Text
@@ -1036,7 +1055,7 @@ export default function TrackingScreen() {
 
       <Modal visible={showRescheduleModal} transparent animationType="slide" onRequestClose={() => setShowRescheduleModal(false)}>
         {showRescheduleModal && <AppDialogHost />}
-        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-white p-5 pb-9">
+        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-surface p-5 pb-9">
           <Text className="font-display text-xl font-black text-ink">Reschedule booking</Text>
           <Text className="mt-1 font-sans text-sm text-ink/55">Choose a new date and time. The other participant will be notified.</Text>
           <View className="mt-4 flex-row gap-3"><TouchableOpacity onPress={() => { setShowDatePicker(true); setShowTimePicker(false); }} className="flex-1 rounded-2xl border border-violet-100 bg-[#F7F4FF] p-4"><Text className="font-sans text-xs text-ink/45">DATE</Text><Text className="mt-1 font-display font-black text-ink">{rescheduleDate.toLocaleDateString()}</Text></TouchableOpacity><TouchableOpacity onPress={() => { setShowTimePicker(true); setShowDatePicker(false); }} className="flex-1 rounded-2xl border border-violet-100 bg-[#F7F4FF] p-4"><Text className="font-sans text-xs text-ink/45">TIME</Text><Text className="mt-1 font-display font-black text-ink">{rescheduleDate.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</Text></TouchableOpacity></View>
@@ -1049,7 +1068,7 @@ export default function TrackingScreen() {
 
       <Modal visible={showCompletionDispute} transparent animationType="slide" onRequestClose={()=>setShowCompletionDispute(false)}>
         {showCompletionDispute && <AppDialogHost />}
-        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-white p-5 pb-9"><Text className="font-display text-xl font-black text-ink">Report a problem</Text><Text className="font-sans text-sm text-ink/55 mt-1">Tell Detail what needs review. Your cleaner will be notified that support is reviewing the booking.</Text><TextInput value={problemDescription} onChangeText={setProblemDescription} multiline textAlignVertical="top" placeholder="Describe what was missed or damaged…" placeholderTextColor="#9C94C4" className="mt-4 min-h-28 rounded-2xl border border-ink/10 bg-ink/[0.02] p-4 font-sans text-sm text-ink"/><TouchableOpacity disabled={isSubmitting||problemDescription.trim().length<5} onPress={()=>void submitCompletionResponse('DISPUTED')} className="mt-4 items-center rounded-2xl bg-rose-600 py-4">{isSubmitting?<ActivityIndicator color="white"/>:<Text className="font-display font-black text-white">Send to support</Text>}</TouchableOpacity><TouchableOpacity onPress={()=>setShowCompletionDispute(false)} className="pt-4"><Text className="text-center font-sans font-bold text-ink/40">Cancel</Text></TouchableOpacity></View></View>
+        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-surface p-5 pb-9"><Text className="font-display text-xl font-black text-ink">Report a problem</Text><Text className="font-sans text-sm text-ink/55 mt-1">Tell Detail what needs review. Your cleaner will be notified that support is reviewing the booking.</Text><TextInput value={problemDescription} onChangeText={setProblemDescription} multiline textAlignVertical="top" placeholder="Describe what was missed or damaged…" placeholderTextColor="#9C94C4" className="mt-4 min-h-28 rounded-2xl border border-ink/10 bg-ink/[0.02] p-4 font-sans text-sm text-ink"/><TouchableOpacity disabled={isSubmitting||problemDescription.trim().length<5} onPress={()=>void submitCompletionResponse('DISPUTED')} className="mt-4 items-center rounded-2xl bg-rose-600 py-4">{isSubmitting?<ActivityIndicator color="white"/>:<Text className="font-display font-black text-white">Send to support</Text>}</TouchableOpacity><TouchableOpacity onPress={()=>setShowCompletionDispute(false)} className="pt-4"><Text className="text-center font-sans font-bold text-ink/40">Cancel</Text></TouchableOpacity></View></View>
       </Modal>
 
       {/* Full screen photo zoom modal */}

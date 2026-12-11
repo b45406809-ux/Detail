@@ -200,7 +200,7 @@ export default function OffersScreen() {
 
   if (isLoading) {
     return (
-      <View className="flex-1 items-center justify-center bg-white">
+      <View className="flex-1 items-center justify-center bg-surface">
         <ActivityIndicator color="#3906D2" size="large" />
       </View>
     );
@@ -211,7 +211,7 @@ export default function OffersScreen() {
   return (
     <SafeAreaView className="flex-1 bg-canvas">
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
-        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-ink/5">
+        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/5">
           <ArrowLeft size={18} color="#150256" />
         </TouchableOpacity>
         <View className="flex-1">
@@ -225,10 +225,10 @@ export default function OffersScreen() {
         </TouchableOpacity>
       </View>
 
-      {job?.category==='CAR'&&<View className="mx-5 mb-4 rounded-2xl border border-accent/15 bg-white p-4"><View className="flex-row items-center gap-3"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{job.serviceMode==='VISIT_WASH'?job.washSiteName||'Your selected car wash':'Cleaner comes to you'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location?.address||'Your booking location'}</Text><Text className="font-sans text-xs text-ink/45 mt-1">{job.serviceMode==='VISIT_WASH'?'This wash address stays attached to your booking.':'The cleaner travels to this location.'}</Text></View>{job.serviceMode==='VISIT_WASH'&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Get directions to the selected car wash" onPress={()=>void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${job.location.lat},${job.location.lng}`)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable','Open Maps and search for the selected car wash address.'))} className="w-10 h-10 rounded-xl bg-accent items-center justify-center"><Navigation size={17} color="white"/></TouchableOpacity>}</View></View>}
+      {job?.category==='CAR'&&<View className="mx-5 mb-4 rounded-2xl border border-accent/15 bg-surface p-4"><View className="flex-row items-center gap-3"><View className="w-10 h-10 rounded-xl bg-accent/10 items-center justify-center"><MapPin size={18} color="#3906D2"/></View><View className="flex-1"><Text className="font-display font-black text-ink">{job.serviceMode==='VISIT_WASH'?job.washSiteName||'Your selected car wash':'Cleaner comes to you'}</Text><Text className="font-sans text-xs text-ink/55 mt-1">{job.location?.address||'Your booking location'}</Text><Text className="font-sans text-xs text-ink/45 mt-1">{job.serviceMode==='VISIT_WASH'?'This wash address stays attached to your booking.':'The cleaner travels to this location.'}</Text></View>{job.serviceMode==='VISIT_WASH'&&<TouchableOpacity accessibilityRole="button" accessibilityLabel="Get directions to the selected car wash" onPress={()=>void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${job.location.lat},${job.location.lng}`)}&travelmode=driving`).catch(()=>appAlert('Directions unavailable','Open Maps and search for the selected car wash address.'))} className="w-10 h-10 rounded-xl bg-accent items-center justify-center"><Navigation size={17} color="white"/></TouchableOpacity>}</View></View>}
 
       {/* Budget + bidding-window timer card */}
-      <View className="mx-5 mb-4 bg-white rounded-3xl p-4 border border-ink/5">
+      <View className="mx-5 mb-4 bg-surface rounded-3xl p-4 border border-ink/5">
         {job?.isFavoriteRebook && <View className="mb-3 rounded-2xl border border-violet-100 bg-violet-50 px-3 py-2">
           <Text className="font-display text-xs font-black text-accent">Rebooking request sent to your previous cleaner</Text>
           <Text className="mt-1 font-sans text-xs leading-5 text-ink/60">Your previous price is the target budget. The cleaner must send a new quote; review the final total and payment choice before confirming.</Text>
@@ -327,7 +327,7 @@ export default function OffersScreen() {
             </Text>
           )}
           renderItem={({ item: bid }) => (
-            <View className="bg-white rounded-[28px] p-5 border border-ink/5 shadow-sm">
+            <View className="bg-surface rounded-[28px] p-5 border border-ink/5 shadow-sm">
               <View className="flex-row items-center gap-4">
                 <QuoteCleanerPhoto key={`${bid.cleanerId}:${bid.cleanerPhoto ?? ''}`} cleanerId={bid.cleanerId} photo={bid.cleanerPhoto} />
                 <View className="min-w-0 flex-1">
@@ -399,14 +399,14 @@ export default function OffersScreen() {
       )}
       <Modal visible={!!paymentChoiceBid} transparent animationType="slide" onRequestClose={() => setPaymentChoiceBid(null)}>
         {!!paymentChoiceBid && <AppDialogHost />}
-        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-white px-5 pb-9 pt-6">
+        <View className="flex-1 justify-center bg-[#150256]/55 px-5"><View className="rounded-[28px] bg-surface px-5 pb-9 pt-6">
           <View className="mb-5 h-1 w-12 self-center rounded-full bg-slate-200" />
           <Text className="text-2xl font-display font-black text-ink">Accept this quote?</Text>
-          <Text className="mt-1 mb-5 font-sans text-sm leading-5 text-slate-500">Your cleaner quoted ${Number(paymentChoiceBid?.bidPrice ?? 0).toFixed(2)}. If you accept, arrange payment directly with the cleaner using a method you both agree on. Detail does not collect the booking payment.</Text>
+          <Text className="mt-1 mb-5 font-sans text-sm leading-5 text-ink/65">Your cleaner quoted ${Number(paymentChoiceBid?.bidPrice ?? 0).toFixed(2)}. If you accept, arrange payment directly with the cleaner using a method you both agree on. Detail does not collect the booking payment.</Text>
           <TouchableOpacity testID="offer-accept-confirm" disabled={!!busyBidId} onPress={() => { const bid = paymentChoiceBid; setPaymentChoiceBid(null); if (bid) void submitAcceptance(bid, 'DIRECT_OFFLINE'); }} activeOpacity={0.85} className="rounded-3xl border border-violet-100 bg-[#F7F4FF] p-4">
             <View className="items-center rounded-2xl bg-accent py-3.5"><Text className="font-display text-sm font-black uppercase tracking-wider text-white">Accept quote</Text></View>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setPaymentChoiceBid(null)} className="pt-5"><Text className="font-sans text-center font-bold text-slate-400">Cancel</Text></TouchableOpacity>
+          <TouchableOpacity onPress={() => setPaymentChoiceBid(null)} className="pt-5"><Text className="font-sans text-center font-bold text-ink/65">Cancel</Text></TouchableOpacity>
         </View></View>
       </Modal>
     </SafeAreaView>

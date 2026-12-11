@@ -66,7 +66,7 @@ export default function PermissionsScreen() {
       if (!active) return;
       setGranted({ location: location.granted, notifications: notifications.granted, camera: camera.granted, photos: photos.granted, microphone: microphone.granted, bluetooth });
       if (notifications.granted) {
-        if (active) await registerCurrentPushDevice().catch((error) => console.warn('Could not save this device notification registration:', error));
+        if (active) await registerCurrentPushDevice(true).catch((error) => console.warn('Could not save this device notification registration:', error));
       }
     }).catch((error) => console.warn('Could not read device permissions:', error));
     return () => { active = false; };
@@ -89,7 +89,7 @@ export default function PermissionsScreen() {
     const permission = await Notifications.requestPermissionsAsync();
     setGranted((prev) => ({ ...prev, notifications: permission.granted }));
     if (permission.granted) {
-      await registerCurrentPushDevice();
+      await registerCurrentPushDevice(true);
     } else if (!permission.canAskAgain) {
       appAlert('Notifications are off', 'You can still use Detail. Open device settings whenever you want booking alerts.', [
         { text: 'Later', style: 'cancel' },
@@ -150,7 +150,7 @@ export default function PermissionsScreen() {
       // Ask one at a time: Android and iOS cannot reliably show multiple native prompts simultaneously.
       const steps = [
         async () => { const p = await Location.requestForegroundPermissionsAsync(); setGranted(prev => ({ ...prev, location: p.granted })); },
-        async () => { await configureNotificationChannels(); const p = await Notifications.requestPermissionsAsync(); setGranted(prev => ({ ...prev, notifications: p.granted })); if (p.granted) await registerCurrentPushDevice(); },
+        async () => { await configureNotificationChannels(); const p = await Notifications.requestPermissionsAsync(); setGranted(prev => ({ ...prev, notifications: p.granted })); if (p.granted) await registerCurrentPushDevice(true); },
         async () => { const p = await ExpoCamera.Camera.requestCameraPermissionsAsync(); setGranted(prev => ({ ...prev, camera: p.granted })); },
         async () => { const p = await ImagePicker.requestMediaLibraryPermissionsAsync(); setGranted(prev => ({ ...prev, photos: p.granted })); },
         async () => { const p = await Audio.requestPermissionsAsync(); setGranted(prev => ({ ...prev, microphone: p.granted })); },
@@ -172,7 +172,7 @@ export default function PermissionsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       <View className="flex-1 px-6 pt-8 pb-8 justify-between">
         <ScrollView className="flex-1 mb-4" showsVerticalScrollIndicator={false}>
           <View className="flex-row gap-2 mb-8">

@@ -46,7 +46,7 @@ export default function FavoritesScreen() {
   return (
     <SafeAreaView className="flex-1 bg-canvas">
       <View className="flex-row items-center gap-3 px-5 pt-4 pb-4">
-        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-white rounded-2xl items-center justify-center border border-ink/5">
+        <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-surface rounded-2xl items-center justify-center border border-ink/5">
           <ArrowLeft size={18} color="#150256" />
         </TouchableOpacity>
         <Text className="text-xl font-display font-black text-ink">Favorites</Text>
@@ -73,7 +73,7 @@ export default function FavoritesScreen() {
           contentContainerClassName="px-5 pb-10 gap-3"
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => (
-            <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Book ${item.cleanerName ?? 'this cleaner'}`} onPress={() => router.push({ pathname: '/booking/create', params: { cleanerId: item.cleanerId, cleanerName: item.cleanerName ?? 'this cleaner' } })} className="bg-white rounded-3xl p-4 flex-row items-center gap-4 border border-ink/5">
+            <TouchableOpacity activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={`Book ${item.cleanerName ?? 'this cleaner'}`} onPress={() => router.push({ pathname: '/booking/create', params: { cleanerId: item.cleanerId, cleanerName: item.cleanerName ?? 'this cleaner' } })} className="bg-surface rounded-3xl p-4 flex-row items-center gap-4 border border-ink/5">
               <ProfileAvatar userId={item.cleanerId} photo={item.cleanerPhoto} name={item.cleanerName} size={56} radius={16} />
               <View className="flex-1">
                 <Text className="text-sm font-display font-black text-ink">{item.cleanerName ?? 'Cleaner'}</Text>

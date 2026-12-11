@@ -24,6 +24,11 @@ export function SocialSignInButtons() {
       if (!appleCredential.identityToken) throw new Error('No identity token returned from Apple.');
       const { data, error } = await supabase.auth.signInWithIdToken({ provider: 'apple', token: appleCredential.identityToken });
       if (error) throw error;
+      const name = [appleCredential.fullName?.givenName, appleCredential.fullName?.familyName].filter(Boolean).join(' ');
+      if (name && !data.user.user_metadata?.full_name) {
+        const result = await supabase.auth.updateUser({ data: { full_name: name } });
+        if (result.error) console.warn('Could not prefill Apple account name.');
+      }
       await ensureProfileExists(data.user.id, data.user.email ?? null);
     } catch (err: any) {
       if (err.code !== 'ERR_REQUEST_CANCELED') {

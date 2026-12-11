@@ -1,3 +1,4 @@
+import { needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
 import { appAlert } from '@/components/AppDialog';
 import { goBackSafely } from '@/utils/navigation';
 // Cleaner registration — collects the identity/verification info required by
@@ -265,7 +266,7 @@ export default function RegisterCleanerScreen() {
   ];
   if (introStep < introSlides.length) {
     const slide = introSlides[introStep];
-    return <SafeAreaView className="flex-1 bg-white"><View className="flex-1 px-6 pt-10 pb-8 justify-between">
+    return <SafeAreaView className="flex-1 bg-surface"><View className="flex-1 px-6 pt-10 pb-8 justify-between">
       <ScrollView showsVerticalScrollIndicator={false}><TouchableOpacity onPress={() => introStep > 0 ? setIntroStep(introStep - 1) : goBackSafely()} accessibilityRole="button" accessibilityLabel="Back" className="w-10 h-10 rounded-2xl bg-slate-50 items-center justify-center mb-6"><ArrowLeft size={18} color="#150256" /></TouchableOpacity><View className="flex-row gap-2 mb-12">{introSlides.map((_, index) => <View key={index} className={`h-1.5 flex-1 rounded-full ${index <= introStep ? 'bg-accent' : 'bg-slate-100'}`} />)}</View>
         <View className="w-20 h-20 rounded-3xl bg-accent/10 items-center justify-center mb-8"><ShieldCheck size={36} color="#3906D2" /></View>
         <Text className="text-3xl font-display font-black text-ink mb-4">{slide.title}</Text>
@@ -275,8 +276,8 @@ export default function RegisterCleanerScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-slate-100">
+    <SafeAreaView className="flex-1 bg-surface">
+      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-ink/10">
         <TouchableOpacity
           onPress={() => goBackSafely()}
           className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center"
@@ -284,15 +285,15 @@ export default function RegisterCleanerScreen() {
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
         <View>
-          <Text className="text-xl font-display font-black text-slate-900">Become a Cleaner</Text>
-          <Text className="font-sans text-xs text-slate-400 font-medium">Register to start accepting jobs</Text>
+          <Text className="text-xl font-display font-black text-ink">Become a Cleaner</Text>
+          <Text className="font-sans text-xs text-ink/65 font-medium">Register to start accepting jobs</Text>
         </View>
       </View>
 
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerClassName="px-5 pt-6 pb-10" keyboardShouldPersistTaps="handled">
           {/* Identity */}
-          <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">
+          <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">
             Your Details
           </Text>
           <View className="gap-3 mb-6">
@@ -314,10 +315,10 @@ export default function RegisterCleanerScreen() {
                 </View>
               </View>
             </View>
-            <View className="rounded-2xl border border-slate-100 bg-slate-50 p-4">
+            <View className="rounded-2xl border border-ink/10 bg-slate-50 p-4">
               <Text className="font-sans text-sm text-ink">{phoneIsVerified ? 'Phone number verified' : 'Cleaners must verify their mobile number.'}</Text>
               {!phoneIsVerified && <TouchableOpacity disabled={phoneBusy} onPress={() => void sendPhoneCode()} className="mt-3 rounded-xl bg-accent px-4 py-3"><Text className="text-center font-sans-bold text-white">{phoneBusy ? 'Please wait…' : codeSentTo === normalizedPhone ? 'Send a new code' : 'Send verification code'}</Text></TouchableOpacity>}
-              {!phoneIsVerified && codeSentTo === normalizedPhone && <View className="mt-3 gap-3"><TextInput value={phoneCode} onChangeText={setPhoneCode} keyboardType="number-pad" maxLength={6} placeholder="Six-digit code" className="rounded-xl bg-white px-4 py-3 text-ink" /><TouchableOpacity disabled={phoneBusy} onPress={() => void verifyPhoneCode()} className="rounded-xl border border-accent px-4 py-3"><Text className="text-center font-sans-bold text-accent">Verify code</Text></TouchableOpacity></View>}
+              {!phoneIsVerified && codeSentTo === normalizedPhone && <View className="mt-3 gap-3"><TextInput value={phoneCode} onChangeText={setPhoneCode} keyboardType="number-pad" maxLength={6} placeholder="Six-digit code" className="rounded-xl bg-surface px-4 py-3 text-ink" /><TouchableOpacity disabled={phoneBusy} onPress={() => void verifyPhoneCode()} className="rounded-xl border border-accent px-4 py-3"><Text className="text-center font-sans-bold text-accent">Verify code</Text></TouchableOpacity></View>}
               {phoneIsVerified && profile?.cleanerOnboardingComplete && profile?.cleanerAgreementAccepted && <TouchableOpacity disabled={phoneBusy} onPress={() => { setPhoneBusy(true); void callFunction('setActiveRole', { role: 'CLEANER' }).then(() => router.replace('/(tabs)/home')).catch((error) => appAlert('Could not switch role', error instanceof Error ? error.message : 'Please try again.')).finally(() => setPhoneBusy(false)); }} className="mt-3 rounded-xl bg-accent px-4 py-3"><Text className="text-center font-sans-bold text-white">Continue as cleaner</Text></TouchableOpacity>}
             </View>
             <LabeledInput icon={MapPin} label="Physical Address" value={address} onChangeText={setAddress} placeholder="Street, suburb, city" multiline />
@@ -325,18 +326,18 @@ export default function RegisterCleanerScreen() {
           </View>
 
           {/* Email verification */}
-          <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">
+          <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">
             Email Verification
           </Text>
-          <View className="bg-slate-50 rounded-3xl p-4 border border-slate-100 mb-6 flex-row items-center gap-3">
+          <View className="bg-slate-50 rounded-3xl p-4 border border-ink/10 mb-6 flex-row items-center gap-3">
             <View className={`w-10 h-10 rounded-2xl items-center justify-center ${emailVerified ? 'bg-emerald-100' : 'bg-accent/10'}`}>
               {emailVerified ? <CheckCircle2 size={18} color="#10b981" /> : <Mail size={18} color="#3906D2" />}
             </View>
             <View className="flex-1">
-              <Text className="text-sm font-display font-black text-slate-900">
+              <Text className="text-sm font-display font-black text-ink">
                 {emailVerified ? 'Email verified' : 'Verify your email'}
               </Text>
-              <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">
+              <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                 {emailVerified ? "You're all set" : 'Confirms this is really your email address'}
               </Text>
             </View>
@@ -351,7 +352,7 @@ export default function RegisterCleanerScreen() {
           </View>
 
           {/* Service details */}
-          <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">
+          <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">
             Services You Offer
           </Text>
           <View className="flex-row gap-3 mb-4">
@@ -375,7 +376,7 @@ export default function RegisterCleanerScreen() {
           <View className="flex-row gap-3 mb-6">
             <View className="flex-1">
               <LabeledInput label="Service Radius (km)" value={radius} onChangeText={setRadius} keyboardType="number-pad" />
-              <Text className="font-sans text-[11px] text-slate-400 mt-1">Suggested starting radius: {DEFAULT_SERVICE_RADIUS_KM} km. Change it to match how far you’re willing to travel (1–100 km).</Text>
+              <Text className="font-sans text-[11px] text-ink/65 mt-1">Suggested starting radius: {DEFAULT_SERVICE_RADIUS_KM} km. Change it to match how far you’re willing to travel (1–100 km).</Text>
             </View>
             <View className="flex-1">
               <LabeledInput label="Years of Experience" value={experience} onChangeText={setExperience} keyboardType="number-pad" />
@@ -384,22 +385,22 @@ export default function RegisterCleanerScreen() {
 
           <View className="mb-6">
             <LabeledInput label="Organization invitation code (Optional)" value={organizationCode} onChangeText={setOrganizationCode} placeholder="Enter a code from your organization" />
-            <Text className="font-sans text-[11px] text-slate-400 font-medium mt-1">If an organization invited you, enter its code here. It will be applied after your identity check and cleaner agreement.</Text>
+            <Text className="font-sans text-[11px] text-ink/65 font-medium mt-1">If an organization invited you, enter its code here. It will be applied after your identity check and cleaner agreement.</Text>
           </View>
 
           {/* Identity verification */}
-          <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">
+          <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">
             Identity Verification
           </Text>
-          <View className="bg-slate-50 rounded-3xl p-4 border border-slate-100 mb-6 flex-row items-center gap-3">
+          <View className="bg-slate-50 rounded-3xl p-4 border border-ink/10 mb-6 flex-row items-center gap-3">
             <View className={`w-10 h-10 rounded-2xl items-center justify-center ${isIdentityVerified ? 'bg-emerald-100' : 'bg-accent/10'}`}>
               {isIdentityVerified ? <CheckCircle2 size={18} color="#10b981" /> : <ShieldCheck size={18} color="#3906D2" />}
             </View>
             <View className="flex-1">
-              <Text className="text-sm font-display font-black text-slate-900">
+              <Text className="text-sm font-display font-black text-ink">
                 {isIdentityVerified ? 'Identity verified' : verificationStatus === 'REJECTED' ? 'Verification needs attention' : 'Identity verification'}
               </Text>
-              <Text className="font-sans text-xs text-slate-500 font-medium mt-0.5">
+              <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                 {isIdentityVerified ? 'Verified cleaners can accept jobs.' : verificationStatus === 'REJECTED' ? 'You cannot accept jobs yet. Contact support to correct details or appeal; a retry does not cost again.' : 'Cleaner registration requires $2.00: $1.00 for the identity check and $1.00 remaining as minimum commission credit, covering up to $10 of bookings.'}
               </Text>
             </View>
@@ -415,12 +416,17 @@ export default function RegisterCleanerScreen() {
               </TouchableOpacity>
             )}
           </View>
-          {!isIdentityVerified && verificationStatus !== 'PENDING' && (
-            <TouchableOpacity onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="mb-3 self-start py-2">
-              <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
-            </TouchableOpacity>
+          {!isIdentityVerified && verificationStatus !== 'PENDING' && needsCleanerVerificationTopUp(profile) && (
+            <View className="mb-3 self-start">
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="py-2">
+                <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', recheck: '1' } })} className="py-2">
+                <Text className="font-sans-bold text-sm text-accent">Already paid? Check payment</Text>
+              </TouchableOpacity>
+            </View>
           )}
-          <Text className="font-sans text-[11px] text-slate-400 font-medium mb-8 leading-relaxed">
+          <Text className="font-sans text-[11px] text-ink/65 font-medium mb-8 leading-relaxed">
             Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.
           </Text>
 
@@ -465,11 +471,11 @@ function LabeledInput({
 }) {
   return (
     <View>
-      <Text className="text-xs font-display font-black text-slate-500 uppercase tracking-widest mb-1.5">{label}</Text>
-      <View className="flex-row items-center border-2 border-slate-100 rounded-2xl px-4 bg-slate-50">
+      <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-1.5">{label}</Text>
+      <View className="flex-row items-center border-2 border-ink/10 rounded-2xl px-4 bg-slate-50">
         {Icon && <Icon size={16} color="#94a3b8" style={{ marginRight: 8 }} />}
         <TextInput
-          className="font-sans flex-1 py-3.5 text-sm font-bold text-slate-900"
+          className="font-sans flex-1 py-3.5 text-sm font-bold text-ink"
           placeholder={placeholder}
           placeholderTextColor="#94a3b8"
           value={value}

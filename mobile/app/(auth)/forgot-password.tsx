@@ -50,12 +50,12 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerClassName="flex-grow px-6 pt-6 pb-10" keyboardShouldPersistTaps="handled">
           <TouchableOpacity
             onPress={() => goBackSafely()}
-            className="w-12 h-12 bg-white rounded-2xl items-center justify-center mb-8 border border-ink/10"
+            className="w-12 h-12 bg-surface rounded-2xl items-center justify-center mb-8 border border-ink/10"
           >
             <ArrowLeft size={20} color="#150256" />
           </TouchableOpacity>

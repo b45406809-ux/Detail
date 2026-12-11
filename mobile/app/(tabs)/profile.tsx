@@ -63,7 +63,7 @@ export default function ProfileScreen() {
 
   const setPushNotifications = async (enabled: boolean) => {
     if (!enabled) {
-      try { await unregisterCurrentPushDevice(); setNotificationsOn(false); }
+      try { await unregisterCurrentPushDevice(true); setNotificationsOn(false); }
       catch { appAlert('Could not update notification settings', 'Please try again.'); }
       return;
     }
@@ -75,7 +75,7 @@ export default function ProfileScreen() {
       await configureNotificationChannels();
       const permission = await Notifications.requestPermissionsAsync();
       if (!permission.granted) { showPermissionDenied('Allow notifications to receive booking and payment updates.', permission.canAskAgain); return; }
-      if (!await registerCurrentPushDevice()) { appAlert('Notifications unavailable', 'Detail could not register this device for push notifications. Check Google Play services and your connection, then try again.'); return; }
+      if (!await registerCurrentPushDevice(true)) { appAlert('Notifications unavailable', 'Detail could not register this device for push notifications. Check Google Play services and your connection, then try again.'); return; }
       setNotificationsOn(true);
     }
     catch { appAlert('Could not enable notifications', 'Please try again.'); }
@@ -173,6 +173,7 @@ export default function ProfileScreen() {
     if (needsCleanerVerificationTopUp(profile)) {
       appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [
         { text: 'Not now', style: 'cancel' },
+        { text: 'Already paid? Check payment', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1', recheck: '1' } }) },
         { text: 'Add $2.00', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } }) },
       ]);
       return;
@@ -365,11 +366,11 @@ export default function ProfileScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Header */}
         <View className="px-5 pt-4 pb-4">
-          <Text className="text-2xl font-display font-black text-slate-900 tracking-tight">Profile</Text>
+          <Text className="text-2xl font-display font-black text-ink tracking-tight">Profile</Text>
         </View>
 
         {/* Profile card */}
-        <View className="mx-5 mb-6 bg-white rounded-4xl p-6 border border-slate-100 shadow-sm">
+        <View className="mx-5 mb-6 bg-surface rounded-4xl p-6 border border-ink/10 shadow-sm">
           <View className="flex-row items-center gap-4">
             <TouchableOpacity
               onPress={handlePickProfilePhoto}
@@ -377,7 +378,7 @@ export default function ProfileScreen() {
               activeOpacity={0.8}
               className="relative"
             >
-              <View className="w-16 h-16 bg-accent rounded-3xl items-center justify-center overflow-hidden border border-slate-200">
+              <View className="w-16 h-16 bg-accent rounded-3xl items-center justify-center overflow-hidden border border-ink/10">
                 {isUploadingPhoto ? (
                   <ActivityIndicator color="#fff" size="small" />
                 ) : profile?.photoURL && !profilePhotoFailed ? (
@@ -400,10 +401,10 @@ export default function ProfileScreen() {
             </TouchableOpacity>
 
             <View className="flex-1">
-              <Text className="text-xl font-display font-black text-slate-900">
+              <Text className="text-xl font-display font-black text-ink">
                 {profile?.displayName ?? 'User'}
               </Text>
-              <Text className="font-sans text-sm text-slate-500 font-medium">{user?.email}</Text>
+              <Text className="font-sans text-sm text-ink/65 font-medium">{user?.email}</Text>
               {profile?.role === 'CLEANER' && !hasCurrentCleanerSelfie && (
                 <Text className="mt-1 font-sans-bold text-xs text-rose-700">Take a front-camera profile selfie before bidding or going online. Customers will see it.</Text>
               )}
@@ -425,22 +426,22 @@ export default function ProfileScreen() {
             </View>
             <TouchableOpacity
               onPress={handlePickProfilePhoto}
-              className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center border border-slate-100"
+              className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center border border-ink/10"
             >
               <Camera size={18} color="#64748b" />
             </TouchableOpacity>
           </View>
 
           {profile?.role === 'CLEANER' && (
-            <View className="flex-row gap-3 mt-5 pt-5 border-t border-slate-100">
+            <View className="flex-row gap-3 mt-5 pt-5 border-t border-ink/10">
               {[
                 { label: 'Completed jobs', value: profile.jobsCompleted ?? 0, icon: Briefcase },
                 { label: 'Rating', value: profile.ratingAverage ? profile.ratingAverage.toFixed(1) : 'New', icon: Star },
                 { label: 'Commission due', value: `$${Number(profile.commissionOwed ?? 0).toFixed(2)}`, icon: DollarSign },
               ].map(({ label, value, icon: Icon }) => (
                 <View key={label} className="flex-1 items-center">
-                  <View className="flex-row items-center gap-1"><Icon size={13} color={label === 'Rating' ? '#f59e0b' : '#3906d2'} fill={label === 'Rating' ? '#f59e0b' : 'transparent'} /><Text className="text-base font-display font-black text-slate-900">{String(value)}</Text></View>
-                  <Text className="font-sans text-[10px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">
+                  <View className="flex-row items-center gap-1"><Icon size={13} color={label === 'Rating' ? '#f59e0b' : '#3906d2'} fill={label === 'Rating' ? '#f59e0b' : 'transparent'} /><Text className="text-base font-display font-black text-ink">{String(value)}</Text></View>
+                  <Text className="font-sans text-[10px] font-bold text-ink/65 uppercase tracking-wider mt-0.5">
                     {label}
                   </Text>
                 </View>
@@ -449,15 +450,25 @@ export default function ProfileScreen() {
           )}
         </View>
 
+        <TouchableOpacity className="mx-5 mb-4 rounded-3xl bg-surface p-4"
+          onPress={() => router.push('/(auth)/create-profile?edit=name')}>
+          <Text className="font-display text-ink">Edit name</Text>
+        </TouchableOpacity>
+
+        {hasApprovedCleanerAccount && <TouchableOpacity className="mx-5 mb-4 rounded-3xl bg-surface p-4"
+          onPress={() => router.push('/account/services')}>
+          <Text className="font-display text-ink">Laundry and carpet services</Text>
+        </TouchableOpacity>}
+
         {/* Settings toggle */}
-        <View className="mx-5 mb-4 bg-white rounded-3xl px-5 py-4 flex-row items-center justify-between border border-slate-100">
+        <View className="mx-5 mb-4 bg-surface rounded-3xl px-5 py-4 flex-row items-center justify-between border border-ink/10">
           <View className="flex-row items-center gap-3">
             <View className="w-10 h-10 bg-accent/10 rounded-2xl items-center justify-center">
               <Bell size={18} color="#3906d2" />
             </View>
             <View>
-              <Text className="text-sm font-display font-black text-slate-900">Notifications</Text>
-              <Text className="font-sans text-xs text-slate-400 font-medium">Job updates and alerts</Text>
+              <Text className="text-sm font-display font-black text-ink">Notifications</Text>
+              <Text className="font-sans text-xs text-ink/65 font-medium">Job updates and alerts</Text>
             </View>
           </View>
           <Switch
@@ -471,10 +482,10 @@ export default function ProfileScreen() {
         {/* Menu groups */}
         {MENU_ITEMS.map(({ group, items }) => (
           <View key={group} className="mx-5 mb-4">
-            <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-2 px-1">
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-2 px-1">
               {group}
             </Text>
-            <View className="bg-white rounded-3xl border border-slate-100 overflow-hidden">
+            <View className="bg-surface rounded-3xl border border-ink/10 overflow-hidden">
               {items.map(({ icon: Icon, label, sub, onPress }, idx) => (
                 <TouchableOpacity
                   key={label}
@@ -488,8 +499,8 @@ export default function ProfileScreen() {
                     <Icon size={18} color="#64748b" />
                   </View>
                   <View className="flex-1">
-                    <Text className="text-sm font-display font-black text-slate-900">{label}</Text>
-                    <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">{sub}</Text>
+                    <Text className="text-sm font-display font-black text-ink">{label}</Text>
+                    <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">{sub}</Text>
                   </View>
                   <ChevronRight size={16} color="#cbd5e1" />
                 </TouchableOpacity>

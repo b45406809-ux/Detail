@@ -25,7 +25,7 @@ export async function joinWaitlist(data: Record<string, unknown>) {
 export type BetaConfig = { bookingEnabled: boolean; waitlistEnabled: boolean; message: string; whatsapp: string };
 export const SUPPORT_WHATSAPP = '263714885936';
 export async function loadBetaConfig(): Promise<BetaConfig> {
-  const defaults: BetaConfig = { bookingEnabled: false, waitlistEnabled: true, message: 'Bookings are being prepared for beta. Join the waitlist and we’ll let you know when your area opens.', whatsapp: SUPPORT_WHATSAPP };
+  const defaults: BetaConfig = { bookingEnabled: false, waitlistEnabled: true, message: 'Check the app for booking availability in your area.', whatsapp: SUPPORT_WHATSAPP };
   try {
     const { data, error } = await supabase.functions.invoke('marketplace-api', { body: { name: 'getBetaConfig', data: {} } });
     if (error || !data || typeof data !== 'object') return defaults;

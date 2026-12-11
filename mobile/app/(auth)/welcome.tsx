@@ -48,7 +48,7 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-surface">
       {/* Top bar */}
       <View className="flex-row items-center justify-between px-6 pt-2">
         <Wordmark size={20} color="#150256" />
@@ -70,10 +70,10 @@ export default function WelcomeScreen() {
         {SLIDES.map(({ icon: Icon, badge, title, sub, note }, i) => (
           <ScrollView key={badge} style={{ width }} contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
             <View style={{ height: Math.max(250, Math.min(310, height * 0.36)), backgroundColor: '#F3F2F6' }} className="rounded-[28px] px-6 justify-center overflow-hidden">
-              <View className="absolute top-5 left-5 rounded-full bg-white px-3 py-1.5"><Text className="font-sans-bold text-xs text-ink">{badge}</Text></View>
+              <View className="absolute top-5 left-5 rounded-full bg-surface px-3 py-1.5"><Text className="font-sans-bold text-xs text-ink">{badge}</Text></View>
               <View className="absolute self-center w-3/5 h-28 rounded-[22px] bg-white/40" style={{ top: '32%' }} />
-              <View className="self-center w-full max-w-[260px] rounded-[22px] bg-white p-5" style={{ marginTop: 35, shadowColor: '#111827', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5 }}>
-                {i === 2 && <View className="h-14 rounded-xl bg-ink/5 mb-4 items-center justify-center"><View className="absolute w-full h-1 bg-white" style={{ transform: [{ rotate: '-12deg' }] }} /><MapPinned size={24} color="#3906D2" /></View>}
+              <View className="self-center w-full max-w-[260px] rounded-[22px] bg-surface p-5" style={{ marginTop: 35, shadowColor: '#111827', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5 }}>
+                {i === 2 && <View className="h-14 rounded-xl bg-ink/5 mb-4 items-center justify-center"><View className="absolute w-full h-1 bg-surface" style={{ transform: [{ rotate: '-12deg' }] }} /><MapPinned size={24} color="#3906D2" /></View>}
                 <View className="flex-row items-center">
                   <View className="w-12 h-12 rounded-2xl bg-brand-50 items-center justify-center">
                     {i === 0 ? <UserRound size={24} color="#3906D2" strokeWidth={1.7} /> : <Icon size={24} color="#3906D2" strokeWidth={1.7} />}

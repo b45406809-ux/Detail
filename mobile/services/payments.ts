@@ -10,6 +10,7 @@ export type EcoCashPayment = Topup & {
   createdAt: string;
   providerStatus?: string | null;
   canCheck: boolean;
+  canRecheck?: boolean;
 };
 type TopupIntent = { key: string; referenceNumber?: string };
 
@@ -20,9 +21,9 @@ const readIntent = async (uid: string): Promise<TopupIntent | null> => {
 };
 export const isTopupFinished = (status: string) => ['PAID', 'FAILED', 'CANCELLED', 'APP_CANCELLED', 'EXPIRED', 'REFUNDED'].includes(status);
 
-export function listEcoCashWalletPayments(offset: number) {
-  return callFunction<{ offset: number }, { payments: EcoCashPayment[]; nextOffset: number | null }>(
-    'listEcoCashWalletPayments', { offset },
+export function listEcoCashWalletPayments(offset: number, verificationOnly = false) {
+  return callFunction<{ offset: number; verificationOnly: boolean }, { payments: EcoCashPayment[]; nextOffset: number | null }>(
+    'listEcoCashWalletPayments', { offset, verificationOnly },
   );
 }
 
@@ -48,11 +49,11 @@ export async function addFundsToWallet(amount: number, phone: string, purpose: T
   return result;
 }
 
-export async function refreshEcoCashTopup(referenceNumber: string) {
+export async function refreshEcoCashTopup(referenceNumber: string, recheck = false) {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in to check your payment.');
-  const result = await callFunction<{ referenceNumber: string }, { status: string }>(
-    'refreshPaynowWalletTopup', { referenceNumber },
+  const result = await callFunction<{ referenceNumber: string; recheck: boolean }, { status: string }>(
+    'refreshPaynowWalletTopup', { referenceNumber, recheck },
   );
   if (isTopupFinished(result.status)) {
     const saved = await readIntent(user.uid);

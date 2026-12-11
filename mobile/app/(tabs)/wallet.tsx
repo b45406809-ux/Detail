@@ -5,6 +5,7 @@ import {
   View,
   Text,
   FlatList,
+  ScrollView,
   TouchableOpacity,
   Modal,
   TextInput,
@@ -41,12 +42,15 @@ import { addFundsToWallet, cancelEcoCashWalletPayment, isTopupFinished, listEcoC
 import { useCleanerEarnings } from '../../hooks/useCleanerEarnings';
 import { WalletTransaction } from '../../types';
 import { formatDate } from '../../utils/date';
+import { needsCleanerVerificationTopUp } from '../../utils/cleanerVerification';
 
 export default function WalletScreen() {
-  const { user, profile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const isCleaner = profile?.role === 'CLEANER';
-  const { verification, returnToCleaner, topupAmount } = useLocalSearchParams<{ verification?: string; returnToCleaner?: string; topupAmount?: string }>();
+  const { verification, returnToCleaner, topupAmount, recheck } = useLocalSearchParams<{ verification?: string; returnToCleaner?: string; topupAmount?: string; recheck?: string }>();
   const isVerification = verification === '1' && !isCleaner;
+  const hasProfile = Boolean(profile);
+  const verificationFunded = isVerification && hasProfile && !needsCleanerVerificationTopUp(profile);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [transactionsError, setTransactionsError] = useState(false);
@@ -64,13 +68,13 @@ export default function WalletScreen() {
   const historyRequest = React.useRef(0);
   const hiddenPaymentsKey = `detail:hidden-ecocash:${userId}`;
   const loadPaymentHistory = React.useCallback(async (offset = 0) => {
-    if (!userId || !isCleaner) return;
+    if (!userId || (!isCleaner && !isVerification)) return;
     const request = ++historyRequest.current;
     const isCurrent = () => historyRequest.current === request && auth.currentUser?.uid === userId;
     setPaymentHistoryLoading(true);
     setPaymentHistoryError(false);
     try {
-      const page = await listEcoCashWalletPayments(offset);
+      const page = await listEcoCashWalletPayments(offset, isVerification);
       if (!isCurrent()) return;
       setPaymentHistory(current => offset === 0 ? page.payments : [
         ...current,
@@ -82,10 +86,10 @@ export default function WalletScreen() {
     } finally {
       if (isCurrent()) setPaymentHistoryLoading(false);
     }
-  }, [userId, isCleaner]);
+  }, [userId, isCleaner, isVerification]);
   useFocusEffect(React.useCallback(() => {
-    if (isCleaner) void loadPaymentHistory();
-  }, [isCleaner, loadPaymentHistory]));
+    void loadPaymentHistory();
+  }, [loadPaymentHistory]));
   useEffect(() => {
     setPaymentHistory([]);
     setPaymentPage(null);
@@ -140,6 +144,7 @@ export default function WalletScreen() {
         void loadPaymentHistory();
         if (status === 'PAID') {
           setIsAddFundsOpen(false);
+          void refreshProfile().catch(() => {});
           appAlert('Payment confirmed', isVerification ? 'Return to cleaner registration to continue.' : 'Your payment has been applied.');
         } else if (status === 'CANCELLED' || status === 'FAILED') {
           appAlert('Payment not completed', 'Paynow reports this payment was cancelled or failed. You can retry.');
@@ -153,11 +158,11 @@ export default function WalletScreen() {
     const timer = setInterval(() => { void refresh(); }, 30000);
     void refresh();
     return () => { active = false; clearInterval(timer); };
-  }, [userId, pendingReference, isVerification, loadPaymentHistory, isLoading, checkingPayment]));
+  }, [userId, pendingReference, isVerification, loadPaymentHistory, isLoading, checkingPayment, refreshProfile]));
 
   useEffect(() => {
-    if (isVerification) setIsAddFundsOpen(true);
-  }, [isVerification]);
+    if (isVerification) setIsAddFundsOpen(hasProfile && !verificationFunded && recheck !== '1');
+  }, [isVerification, hasProfile, verificationFunded, recheck]);
 
 
   // Real-time transaction feed from Firestore
@@ -179,6 +184,7 @@ export default function WalletScreen() {
   }, [userId, isVerification, transactionsRetry, transactionLimit]);
 
   const handleAddFunds = async () => {
+    if (verificationFunded && !pendingReference) return;
     if (!pendingReference && !isCleaner && !isVerification) {
       setIsAddFundsOpen(false);
       router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } });
@@ -199,8 +205,8 @@ export default function WalletScreen() {
       let status: string;
       let failureReason: string | undefined;
       if (pendingReference) {
-        status = await refreshEcoCashTopup(pendingReference);
-        if (!isTopupFinished(status)) appAlert('Payment pending', 'Paynow has not confirmed the outcome. If no prompt arrived, check the payment reference in Wallet history.');
+        status = await refreshEcoCashTopup(pendingReference, true);
+        if (!isTopupFinished(status)) appAlert('Payment pending', 'Paynow has not confirmed this payment. No new charge was started. Check again later.');
       } else {
         const topup = await addFundsToWallet(value, phone, isVerification ? 'VERIFICATION' : 'COMMISSION');
         status = topup.status;
@@ -212,6 +218,7 @@ export default function WalletScreen() {
         if (status === 'PAID') {
           setCanRetryPayment(false);
           setIsAddFundsOpen(false);
+          void refreshProfile().catch(() => {});
           setAmount('');
           if (isVerification && returnToCleaner === '1') {
             appAlert('Payment confirmed', 'Your verification funds are ready. Continue cleaner registration.', [
@@ -223,7 +230,7 @@ export default function WalletScreen() {
         } else if (status === 'EXPIRED' || status === 'APP_CANCELLED') {
           setCanRetryPayment(true);
           appAlert(status === 'EXPIRED' ? 'Payment expired in Detail' : 'Payment cancelled in Detail',
-            'Decline the EcoCash prompt if it still arrives. You can start another payment from Wallet.');
+            'Decline the EcoCash prompt if it still arrives. If you already approved it, check the existing payment before paying again.');
         } else {
           setCanRetryPayment(true);
           appAlert('Payment not completed', failureReason || 'Check your EcoCash number and USD balance, then tap Retry payment.');
@@ -241,18 +248,26 @@ export default function WalletScreen() {
     if (checkingPayment || isLoading) return;
     setCheckingPayment(payment.referenceNumber);
     try {
-      const status = await refreshEcoCashTopup(payment.referenceNumber);
+      const status = await refreshEcoCashTopup(payment.referenceNumber, true);
+      if (auth.currentUser?.uid !== userId) return;
       if (isTopupFinished(status)) {
         setPendingReference(current => current === payment.referenceNumber ? undefined : current);
       }
       setPaymentHistory(current => current.map(row => row.referenceNumber === payment.referenceNumber ? { ...row, status } : row));
-      if (!isTopupFinished(status)) appAlert('Payment still unresolved', payment.canCheck
-        ? 'Paynow has not confirmed payment or cancellation. If the EcoCash prompt is still open, decline it on your phone and check again.'
-        : 'Detail did not receive a status link from Paynow. Contact support with the payment reference shown in Wallet.');
+      if (status === 'PAID') {
+        setIsAddFundsOpen(false);
+        setCanRetryPayment(false);
+        void refreshProfile().catch(() => {});
+        appAlert('Payment confirmed', isVerification ? 'Your payment was credited. Continue cleaner registration.' : 'Your payment has been applied.',
+          isVerification ? [{ text: 'Continue', onPress: () => router.replace('/register-cleaner') }] : undefined);
+      } else {
+        appAlert('Payment not confirmed', 'Paynow has not confirmed this payment as paid. No new charge was started. If you were charged, check again later or contact support with the reference.');
+      }
     } catch (error) {
       appAlert('Could not check payment', (error as Error).message || 'Try again in a moment.');
     } finally {
       setCheckingPayment(undefined);
+      void loadPaymentHistory();
     }
   };
 
@@ -268,7 +283,7 @@ export default function WalletScreen() {
 
   const cancelPayment = (reference: string) => {
     if (isLoading || checkingPayment) return;
-    appAlert('Cancel payment in Detail?', 'The EcoCash prompt may still arrive. Decline it on your phone too. If you already approved it, Paynow may still charge you.', [
+    appAlert('Cancel payment in Detail?', 'The EcoCash prompt may still arrive. Decline it on your phone too. If you already approved it or were charged, check this payment in Wallet instead of paying again.', [
       { text: 'Keep payment', style: 'cancel' },
       { text: 'Cancel payment', style: 'destructive', onPress: async () => {
         setCheckingPayment(reference);
@@ -291,6 +306,39 @@ export default function WalletScreen() {
     ]);
   };
 
+  const paymentHistorySection = <View>
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mb-3">{isVerification ? 'Already paid? Check payment' : 'EcoCash payment history'}</Text>
+            {paymentHistory.filter(payment => !['FAILED', 'CANCELLED'].includes(payment.status) || !hiddenPayments.includes(payment.referenceNumber)).map(payment => {
+              const unresolved = !isTopupFinished(payment.status);
+              return <View key={payment.referenceNumber} className="bg-surface rounded-2xl border border-ink/10 p-4 mb-3">
+                <View className="flex-row justify-between gap-3">
+                  <Text className="font-display font-black text-ink">EcoCash · ${payment.amount.toFixed(2)}</Text>
+                  <Text className={unresolved ? 'text-amber-700' : 'text-slate-600'}>{payment.status === 'INITIATING' ? 'Unconfirmed' : payment.status === 'APP_CANCELLED' ? 'Cancelled in Detail' : payment.status.toLowerCase().replace(/_/g, ' ')}</Text>
+                </View>
+                <Text className="text-xs text-ink/65 mt-1">{formatDate(payment.createdAt, 'Date unavailable')}</Text>
+                <Text selectable className="text-xs text-ink/65 mt-1">{payment.referenceNumber}</Text>
+                {(unresolved || payment.canRecheck) && <View className="flex-row flex-wrap gap-4 mt-3">
+                  <TouchableOpacity accessibilityRole="button" disabled={Boolean(checkingPayment) || isLoading} onPress={() => void checkHistoryPayment(payment)}>
+                    <Text className="font-sans-bold text-accent">{checkingPayment === payment.referenceNumber ? 'Checking…' : 'Check payment'}</Text>
+                  </TouchableOpacity>
+                  {['PENDING', 'INITIATING'].includes(payment.status) && <TouchableOpacity disabled={Boolean(checkingPayment) || isLoading} onPress={() => cancelPayment(payment.referenceNumber)}>
+                    <Text className="font-sans-bold text-accent">Cancel payment</Text>
+                  </TouchableOpacity>}
+                </View>}
+                {!isVerification && ['FAILED', 'CANCELLED'].includes(payment.status) && <TouchableOpacity onPress={() => void hideHistoryPayment(payment.referenceNumber)} className="mt-3">
+                  <Text className="font-sans-bold text-accent">Hide from history</Text>
+                </TouchableOpacity>}
+              </View>;
+            })}
+            {isVerification && !paymentHistoryLoading && !paymentHistoryError && paymentHistory.length === 0 &&
+              <Text className="text-sm text-ink/65">No registration payment found. If EcoCash charged you, contact support with your receipt before paying again.</Text>}
+            {paymentHistoryLoading && <ActivityIndicator color="#3906D2" />}
+            {paymentHistoryError && <LoadingError message="Could not load EcoCash payment history." onRetry={() => void loadPaymentHistory()} />}
+            {!paymentHistoryLoading && paymentPage !== null && <TouchableOpacity onPress={() => void loadPaymentHistory(paymentPage)} className="py-3">
+              <Text className="font-sans-bold text-accent">Load older payments</Text>
+            </TouchableOpacity>}
+  </View>;
+
   if (profile && !isCleaner && !isVerification) return null;
 
   return (
@@ -299,7 +347,7 @@ export default function WalletScreen() {
       <View className="px-5 pt-4 pb-4">
         <View className="flex-row items-center gap-3">
           {isVerification && <TouchableOpacity accessibilityLabel="Back to cleaner registration" onPress={() => router.back()} className="p-2"><ArrowLeft size={22} color="#150256" /></TouchableOpacity>}
-          <Text className="text-2xl font-display font-black text-slate-900 tracking-tight">{isVerification ? 'Verification payment' : 'Wallet'}</Text>
+          <Text className="text-2xl font-display font-black text-ink tracking-tight">{isVerification ? 'Verification payment' : 'Wallet'}</Text>
         </View>
       </View>
 
@@ -318,11 +366,11 @@ export default function WalletScreen() {
           </TouchableOpacity>
           <Text className="font-sans text-xs text-white/60 mt-3">Your $1 minimum credit covers up to $10 of accepted bookings.</Text>
         </View>
-        <View className="rounded-3xl border border-slate-100 bg-white p-5">
-          <Text className="font-display font-black text-slate-900">Total earnings</Text>
+        <View className="rounded-3xl border border-ink/10 bg-surface p-5">
+          <Text className="font-display font-black text-ink">Total earnings</Text>
           {earningsError ? (
             <View>
-              <Text className="mt-2 font-sans text-sm text-slate-500">Could not load earnings.</Text>
+              <Text className="mt-2 font-sans text-sm text-ink/65">Could not load earnings.</Text>
               <TouchableOpacity accessibilityRole="button" onPress={() => setEarningsRetry(value => value + 1)} className="self-start py-2">
                 <Text className="font-sans-bold text-sm text-accent">Retry earnings</Text>
               </TouchableOpacity>
@@ -331,24 +379,26 @@ export default function WalletScreen() {
             <ActivityIndicator accessibilityLabel="Loading earnings" color="#3906D2" style={{ alignSelf: 'flex-start', marginTop: 8 }} />
           ) : earnings ? (
             <>
-              <Text className="mt-2 text-3xl font-display font-black text-slate-900">${earnings.totalEarnings.toFixed(2)}</Text>
-              <Text className="mt-1 font-sans text-sm text-slate-500">After Detail commission across {earnings.completedJobs} completed {earnings.completedJobs === 1 ? 'booking' : 'bookings'}. Customer payments are settled directly with you.</Text>
+              <Text className="mt-2 text-3xl font-display font-black text-ink">${earnings.totalEarnings.toFixed(2)}</Text>
+              <Text className="mt-1 font-sans text-sm text-ink/65">After Detail commission across {earnings.completedJobs} completed {earnings.completedJobs === 1 ? 'booking' : 'bookings'}. Customer payments are settled directly with you.</Text>
             </>
           ) : null}
         </View>
       </View> : <View className="mx-5 mb-6 bg-accent rounded-4xl p-6 shadow-xl shadow-accent/30">
         <View className="flex-row items-center gap-2 mb-4">
           <Wallet size={18} color="rgba(255,255,255,0.7)" />
-          <Text className="text-xs font-display font-black text-white/70 uppercase tracking-widest">Cleaner registration · amount to pay</Text>
+          <Text className="text-xs font-display font-black text-white/70 uppercase tracking-widest">{verificationFunded ? 'Cleaner registration · funded' : 'Cleaner registration · amount to pay'}</Text>
         </View>
-        <Text className="text-2xl font-display font-black text-white mb-1">$2.00 due</Text>
-        <Text className="font-sans text-xs text-white/60 mb-1">This is the amount to pay, not money in your account.</Text>
+        <Text className="text-2xl font-display font-black text-white mb-1">{verificationFunded ? 'No payment due' : '$2.00 due'}</Text>
+        {!verificationFunded && <Text className="font-sans text-xs text-white/60 mb-1">This is the amount to pay, not money in your account.</Text>}
         <Text className="font-sans text-sm text-white/70 font-medium">$1 pays the one-time identity check and $1 remains as prepaid commission credit.</Text>
-        {(isVerification || pendingReference) && <TouchableOpacity onPress={() => setIsAddFundsOpen(true)} className="mt-6 bg-white/20 py-3 rounded-2xl flex-row items-center justify-center gap-2" activeOpacity={0.8}>
+        {(verificationFunded || isVerification || pendingReference) && <TouchableOpacity onPress={() => verificationFunded ? router.replace('/register-cleaner') : setIsAddFundsOpen(true)} className="mt-6 bg-white/20 py-3 rounded-2xl flex-row items-center justify-center gap-2" activeOpacity={0.8}>
           <Plus size={16} color="#fff" />
-          <Text className="text-white font-display font-black text-xs uppercase tracking-wider">{pendingReference ? 'Check EcoCash payment' : 'Fund verification'}</Text>
+          <Text className="text-white font-display font-black text-xs uppercase tracking-wider">{verificationFunded ? 'Continue cleaner registration' : pendingReference ? 'Check EcoCash payment' : 'Fund verification'}</Text>
         </TouchableOpacity>}
       </View>}
+
+      {isVerification && <ScrollView className="flex-1 px-5" contentContainerStyle={{ paddingBottom: 24 }}>{paymentHistorySection}</ScrollView>}
 
       {/* Cleaner commission and payment history. */}
       {!isVerification && <View className="flex-1 px-5">
@@ -364,44 +414,17 @@ export default function WalletScreen() {
             setEarningsRetry(value => value + 1);
           }}
           ListHeaderComponent={<View>
-            <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mb-3">EcoCash payment history</Text>
-            {paymentHistory.filter(payment => !['FAILED', 'CANCELLED'].includes(payment.status) || !hiddenPayments.includes(payment.referenceNumber)).map(payment => {
-              const unresolved = !isTopupFinished(payment.status);
-              return <View key={payment.referenceNumber} className="bg-white rounded-2xl border border-slate-100 p-4 mb-3">
-                <View className="flex-row justify-between gap-3">
-                  <Text className="font-display font-black text-slate-900">EcoCash · ${payment.amount.toFixed(2)}</Text>
-                  <Text className={unresolved ? 'text-amber-700' : 'text-slate-600'}>{payment.status === 'INITIATING' ? 'Unconfirmed' : payment.status === 'APP_CANCELLED' ? 'Cancelled in Detail' : payment.status.toLowerCase().replace(/_/g, ' ')}</Text>
-                </View>
-                <Text className="text-xs text-slate-500 mt-1">{formatDate(payment.createdAt, 'Date unavailable')}</Text>
-                <Text selectable className="text-xs text-slate-500 mt-1">{payment.referenceNumber}</Text>
-                {unresolved && <View className="flex-row flex-wrap gap-4 mt-3">
-                  <TouchableOpacity disabled={Boolean(checkingPayment) || isLoading} onPress={() => void checkHistoryPayment(payment)}>
-                    <Text className="font-sans-bold text-accent">{checkingPayment === payment.referenceNumber ? 'Checking…' : 'Check status'}</Text>
-                  </TouchableOpacity>
-                  {['PENDING', 'INITIATING'].includes(payment.status) && <TouchableOpacity disabled={Boolean(checkingPayment) || isLoading} onPress={() => cancelPayment(payment.referenceNumber)}>
-                    <Text className="font-sans-bold text-accent">Cancel payment</Text>
-                  </TouchableOpacity>}
-                </View>}
-                {['FAILED', 'CANCELLED'].includes(payment.status) && <TouchableOpacity onPress={() => void hideHistoryPayment(payment.referenceNumber)} className="mt-3">
-                  <Text className="font-sans-bold text-accent">Hide from history</Text>
-                </TouchableOpacity>}
-              </View>;
-            })}
-            {paymentHistoryLoading && <ActivityIndicator color="#3906D2" />}
-            {paymentHistoryError && <LoadingError message="Could not load EcoCash payment history." onRetry={() => void loadPaymentHistory()} />}
-            {!paymentHistoryLoading && paymentPage !== null && <TouchableOpacity onPress={() => void loadPaymentHistory(paymentPage)} className="py-3">
-              <Text className="font-sans-bold text-accent">Load older payments</Text>
-            </TouchableOpacity>}
-            <Text className="text-xs font-display font-black text-slate-400 uppercase tracking-widest mt-4 mb-3">Wallet transactions</Text>
+            {paymentHistorySection}
+            <Text className="text-xs font-display font-black text-ink/65 uppercase tracking-widest mt-4 mb-3">Wallet transactions</Text>
           </View>}
           ListEmptyComponent={transactionsLoading ? (
           <LoadingList rows={3} />
         ) : transactionsError ? (
           <LoadingError message="Could not load transactions. Check your connection and try again." onRetry={() => setTransactionsRetry(value => value + 1)} />
         ) : (
-          <View className="bg-white rounded-3xl p-8 items-center border border-slate-100">
+          <View className="bg-surface rounded-3xl p-8 items-center border border-ink/10">
             <CreditCard size={30} color="#3906D2" style={{ marginBottom: 12 }} />
-            <Text className="text-sm font-display font-black text-slate-600 text-center">
+            <Text className="text-sm font-display font-black text-ink/65 text-center">
               No transactions yet
             </Text>
           </View>
@@ -410,7 +433,7 @@ export default function WalletScreen() {
               <Text className="font-sans-bold text-accent">Load older wallet transactions</Text>
             </TouchableOpacity> : null}
             renderItem={({ item }) => (
-              <View className="bg-white rounded-3xl p-4 flex-row items-center gap-4 border border-slate-100">
+              <View className="bg-surface rounded-3xl p-4 flex-row items-center gap-4 border border-ink/10">
                 <View
                   className={`w-12 h-12 rounded-2xl items-center justify-center ${
                     item.type === 'CREDIT' ? 'bg-emerald-50' : 'bg-red-50'
@@ -423,8 +446,8 @@ export default function WalletScreen() {
                   )}
                 </View>
                 <View className="flex-1">
-                  <Text className="text-sm font-display font-black text-slate-900">{item.description}</Text>
-                  <Text className="font-sans text-xs text-slate-400 font-medium mt-0.5">
+                  <Text className="text-sm font-display font-black text-ink">{item.description}</Text>
+                  <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
                     {formatDate(item.createdAt, 'Date unavailable')}
                   </Text>
                 </View>
@@ -451,27 +474,27 @@ export default function WalletScreen() {
       <Modal visible={isAddFundsOpen} transparent animationType="slide" onRequestClose={() => setIsAddFundsOpen(false)}>
         {isAddFundsOpen && <AppDialogHost />}
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} className="flex-1 justify-center bg-[#150256]/55 px-5">
-          <View className="bg-white rounded-[28px] p-6">
+          <View className="bg-surface rounded-[28px] p-6">
             <View className="flex-row items-center justify-between mb-2">
-              <Text className="text-xl font-display font-black text-slate-900">Pay with EcoCash</Text>
+              <Text className="text-xl font-display font-black text-ink">Pay with EcoCash</Text>
               <TouchableOpacity accessibilityLabel="Close payment" onPress={() => setIsAddFundsOpen(false)}>
                 <X size={22} color="#94a3b8" />
               </TouchableOpacity>
             </View>
             {pendingReference ? (
-              <Text className="font-sans text-sm text-slate-600 mb-5">Approve the request on your EcoCash phone, then check its status here. Pending requests expire in Detail after 5 minutes.</Text>
+              <Text className="font-sans text-sm text-ink/65 mb-5">Approve the request on your EcoCash phone, then check its status here. An attempt may expire in Detail while Paynow is still checking it.</Text>
             ) : (
               <>
-                <Text className="font-sans text-sm text-slate-600 mb-5">
+                <Text className="font-sans text-sm text-ink/65 mb-5">
                   {isVerification ? 'Pay $2.00 USD: $1.00 covers your identity check and $1.00 remains as your minimum cleaner commission deposit.' : 'Commission top-ups start at $1.00 USD. Top-ups first clear any commission due.'}
                 </Text>
                 {!isVerification && <>
-                  <Text className="font-sans-bold text-sm text-slate-700 mb-2">Amount (USD)</Text>
-                  <TextInput accessibilityLabel="Amount in US dollars" className="bg-slate-50 rounded-2xl px-4 py-4 mb-4 font-sans text-slate-900"
+                  <Text className="font-sans-bold text-sm text-ink mb-2">Amount (USD)</Text>
+                  <TextInput accessibilityLabel="Amount in US dollars" className="bg-slate-50 rounded-2xl px-4 py-4 mb-4 font-sans text-ink"
                     placeholder="1.00" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
                 </>}
-                <Text className="font-sans-bold text-sm text-slate-700 mb-2">EcoCash mobile number</Text>
-                <TextInput accessibilityLabel="EcoCash mobile number" className="bg-slate-50 rounded-2xl px-4 py-4 mb-5 font-sans text-slate-900"
+                <Text className="font-sans-bold text-sm text-ink mb-2">EcoCash mobile number</Text>
+                <TextInput accessibilityLabel="EcoCash mobile number" className="bg-slate-50 rounded-2xl px-4 py-4 mb-5 font-sans text-ink"
                   placeholder="077 123 4567" keyboardType="phone-pad" value={ecoCashPhone} onChangeText={setEcoCashPhone} />
               </>
             )}
@@ -483,7 +506,10 @@ export default function WalletScreen() {
                 </Text>
               )}
             </TouchableOpacity>
-            {pendingReference && <TouchableOpacity accessibilityRole="button" onPress={() => cancelPayment(pendingReference)} disabled={isLoading || Boolean(checkingPayment)} className="mt-3 rounded-full border border-slate-200 py-4 items-center"><Text className="font-sans-bold text-sm text-accent">Cancel payment</Text></TouchableOpacity>}
+            {!pendingReference && isVerification && <TouchableOpacity accessibilityRole="button" onPress={() => setIsAddFundsOpen(false)} className="mt-3 py-3 items-center">
+              <Text className="font-sans-bold text-sm text-accent">Already paid? Check payment</Text>
+            </TouchableOpacity>}
+            {pendingReference && <TouchableOpacity accessibilityRole="button" onPress={() => cancelPayment(pendingReference)} disabled={isLoading || Boolean(checkingPayment)} className="mt-3 rounded-full border border-ink/10 py-4 items-center"><Text className="font-sans-bold text-sm text-accent">Cancel payment</Text></TouchableOpacity>}
           </View>
         </KeyboardAvoidingView>
       </Modal>

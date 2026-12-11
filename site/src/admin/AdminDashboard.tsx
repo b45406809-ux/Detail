@@ -10,6 +10,7 @@ import { Settings } from './Settings';
 import { Waitlist } from './Waitlist';
 import { Admins } from './Admins';
 import { BlogManager } from './BlogManager';
+import { ProviderBilling } from './ProviderBilling';
 import './admin.css';
 
 const routes: Array<[AdminRoute, string, LucideIcon]> = [
@@ -20,14 +21,14 @@ const routes: Array<[AdminRoute, string, LucideIcon]> = [
   ['waitlist', 'Waitlist & Email', Mail],
   ['blog', 'Blog & GEO', BookOpen],
   ['admins', 'Admins & Security', ShieldCheck],
-  ['settings', 'Settings', SettingsIcon],
+  ['provider-billing', 'API Billing', CreditCard], ['settings', 'Settings', SettingsIcon],
 ];
 const routePermissions: Partial<Record<AdminRoute, string>> = {
   bookings: 'bookings.manage',
   customers: 'users.manage', cleaners: 'users.manage',
   payments: 'finance.read', products: 'finance.read', analytics: 'finance.read',
   support: 'support.manage', waitlist: 'marketing.read', blog: 'marketing.read',
-  admins: 'admins.manage', settings: '__elevated__',
+  admins: 'admins.manage', settings: '__elevated__', 'provider-billing': '__elevated__',
 };
 
 function routeFromLocation(): { route: AdminRoute; focus?: string } {
@@ -84,6 +85,6 @@ export function AdminDashboard() {
       <nav>{visibleRoutes.map(([id, label, Icon]) => <button key={id} className={route === id ? 'active' : ''} onClick={() => go(id)}><Icon size={17}/>{label}</button>)}</nav>
       <footer><span>Verified admin · {claims.elevated ? 'Elevated' : 'Standard'}</span><button onClick={() => void signOut()}><LogOut size={14}/> Sign out</button></footer>
     </aside>
-    <div className="admin-content"><button className="menu-button" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'settings' ? <Settings/> : route === 'waitlist' ? <Waitlist/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
+    <div className="admin-content"><button className="menu-button" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'provider-billing' ? <ProviderBilling/> : route === 'settings' ? <Settings/> : route === 'waitlist' ? <Waitlist/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
   </main>;
 }

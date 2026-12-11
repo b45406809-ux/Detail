@@ -44,3 +44,6 @@
 .quick-reasons button{font-size:12px;padding:6px 10px!important;border-radius:999px!important}
 .quick-reasons button.active{background:var(--violet)!important}
 .resolve-actions{display:flex;justify-content:flex-end;gap:8px}
+
+.provider-usage-chart { display: flex; flex-wrap: wrap; gap: .3rem; }
+.provider-usage-chart meter { width: 2rem; }

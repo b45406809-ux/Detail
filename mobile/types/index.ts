@@ -42,7 +42,8 @@ export enum AvailabilityStatus {
 export type UserRole = 'CUSTOMER' | 'CLEANER' | 'ADMIN';
 
 /** The two service verticals Detail operates — matches the customer journey's "Select Service" step. */
-export type ServiceCategory = 'HOUSE' | 'CAR';
+export type ServiceCategory = 'HOUSE' | 'CAR' | 'LAUNDRY' | 'CARPET';
+export type TransportMode = 'ON_SITE' | 'CLEANER' | 'CUSTOMER';
 
 export type PricingStrategy = 'INSTANT_BOOK' | 'RECEIVE_BIDS';
 
@@ -80,7 +81,16 @@ export interface CarChecklist {
   deepServices: string[]; // Steam Cleaning, Upholstery Shampoo, Engine Bay Cleaning, Odor Removal, Pet Hair Removal, Other
 }
 
-export type JobChecklist = HouseChecklist | CarChecklist;
+export interface SpecialtyChecklist {
+  category: 'LAUNDRY' | 'CARPET';
+  quantity: number;
+  tasks: string[];
+  transport: TransportMode;
+  itemType?: string;
+  size?: string;
+  condition?: string;
+}
+export type JobChecklist = HouseChecklist | CarChecklist | SpecialtyChecklist;
 
 export interface UserProfile {
   uid: string;

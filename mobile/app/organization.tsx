@@ -105,7 +105,7 @@ export default function OrganizationScreen() {
   ]);
 
   return <SafeAreaView className="flex-1 bg-canvas">
-    <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 bg-white">
+    <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 bg-surface">
       <TouchableOpacity onPress={() => goBackSafely()} className="w-10 h-10 bg-ink/5 rounded-2xl items-center justify-center"><ArrowLeft size={18} color="#150256" /></TouchableOpacity>
       <View><Text className="text-xl font-display font-black text-ink">Organization</Text><Text className="font-sans text-xs text-ink/40">Register and manage cleaner membership</Text></View>
     </View>
@@ -113,7 +113,7 @@ export default function OrganizationScreen() {
       data={[{ key: 'form' }]}
       keyExtractor={(item) => item.key}
       contentContainerClassName="p-5 pb-10"
-      renderItem={() => <View className="bg-white rounded-3xl p-5 gap-3">
+      renderItem={() => <View className="bg-surface rounded-3xl p-5 gap-3">
         <Building2 size={30} color="#3906D2" />
         <Text className="text-xl font-display font-black text-ink">Register your organization</Text>
         <Text className="font-sans text-sm text-ink/50 mb-2">After registering, invite cleaners to join your team. Each cleaner completes their own identity check and shares only their verification status.</Text>
@@ -124,13 +124,13 @@ export default function OrganizationScreen() {
         <Field label="City" value={city} onChangeText={setCity} placeholder="City" />
         <TouchableOpacity disabled={saving} onPress={register} className="bg-accent rounded-2xl p-4 items-center mt-2">{saving ? <ActivityIndicator color="#fff" /> : <Text className="text-white font-display font-black">Register organization</Text>}</TouchableOpacity>
       </View>}
-    /> : !ownsOrganization ? <View className="m-5 rounded-3xl bg-white p-5 gap-2"><Building2 size={28} color="#3906D2"/><Text className="text-xl font-display font-black text-ink">You’re with {organization.name}</Text><Text className="font-sans text-sm text-ink/60">Your account is linked to this organization. The organization owner manages team invitations and membership.</Text><Text className="font-sans text-xs text-ink/40">{organization.city}, {organization.country}</Text></View> : <FlatList
+    /> : !ownsOrganization ? <View className="m-5 rounded-3xl bg-surface p-5 gap-2"><Building2 size={28} color="#3906D2"/><Text className="text-xl font-display font-black text-ink">You’re with {organization.name}</Text><Text className="font-sans text-sm text-ink/60">Your account is linked to this organization. The organization owner manages team invitations and membership.</Text><Text className="font-sans text-xs text-ink/40">{organization.city}, {organization.country}</Text></View> : <FlatList
       data={members}
       keyExtractor={(item) => item.id}
       contentContainerClassName="p-5 pb-10 gap-4"
       ListHeaderComponent={<View className="gap-4">
-        <View className="bg-white rounded-3xl p-5"><Text className="text-xs font-display font-black text-accent uppercase tracking-widest">Registered organization</Text><Text className="text-xl font-display font-black text-ink mt-1">{organization.name}</Text><Text className="font-sans text-sm text-ink/50 mt-1">{organization.registrationNumber} · {organization.city}, {organization.country}</Text></View>
-        <View className="bg-white rounded-3xl p-5 gap-3">
+        <View className="bg-surface rounded-3xl p-5"><Text className="text-xs font-display font-black text-accent uppercase tracking-widest">Registered organization</Text><Text className="text-xl font-display font-black text-ink mt-1">{organization.name}</Text><Text className="font-sans text-sm text-ink/50 mt-1">{organization.registrationNumber} · {organization.city}, {organization.country}</Text></View>
+        <View className="bg-surface rounded-3xl p-5 gap-3">
           <View className="flex-row items-center gap-2"><UserPlus size={18} color="#3906D2" /><Text className="text-base font-display font-black text-ink">Add a cleaner</Text></View>
           <Text className="font-sans text-xs text-ink/50">Create an invitation code for the cleaner. They sign in with the invited email, complete their own Didit KYC, and enter the code to join your organization.</Text>
           <Field label="Cleaner name" value={cleanerName} onChangeText={setCleanerName} placeholder="Cleaner’s full name" />
@@ -139,12 +139,12 @@ export default function OrganizationScreen() {
         </View>
         <Text className="text-xs font-display font-black text-ink/40 uppercase tracking-widest">Verified cleaners · {members.length}</Text>
       </View>}
-      ListEmptyComponent={<View className="bg-white rounded-3xl p-5"><Text className="font-sans text-sm text-ink/50">No cleaners have joined yet. Invite a cleaner using their account email.</Text></View>}
-      renderItem={({ item }) => <View className="bg-white rounded-2xl p-4 flex-row items-center"><View className="flex-1"><Text className="font-display font-black text-ink">{item.cleanerName}</Text><Text className="font-sans text-xs text-ink/50 mt-1">{item.email} · Verified when they joined</Text></View><TouchableOpacity disabled={saving} onPress={() => removeMember(item)} accessibilityLabel={`Remove ${item.cleanerName}`} className="h-10 w-10 items-center justify-center rounded-xl bg-red-50"><UserMinus size={17} color="#DC2626"/></TouchableOpacity></View>}
+      ListEmptyComponent={<View className="bg-surface rounded-3xl p-5"><Text className="font-sans text-sm text-ink/50">No cleaners have joined yet. Invite a cleaner using their account email.</Text></View>}
+      renderItem={({ item }) => <View className="bg-surface rounded-2xl p-4 flex-row items-center"><View className="flex-1"><Text className="font-display font-black text-ink">{item.cleanerName}</Text><Text className="font-sans text-xs text-ink/50 mt-1">{item.email} · Verified when they joined</Text></View><TouchableOpacity disabled={saving} onPress={() => removeMember(item)} accessibilityLabel={`Remove ${item.cleanerName}`} className="h-10 w-10 items-center justify-center rounded-xl bg-red-50"><UserMinus size={17} color="#DC2626"/></TouchableOpacity></View>}
     />}
   </SafeAreaView>;
 }
 
 function Field({ label, ...props }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; keyboardType?: 'default' | 'phone-pad' | 'email-address' }) {
-  return <View><Text className="text-xs font-display font-black text-ink/50 mb-1.5">{label}</Text><TextInput {...props} autoCapitalize={props.keyboardType === 'email-address' ? 'none' : 'words'} className="font-sans border border-ink/10 rounded-2xl bg-white px-4 py-3 text-sm text-ink" placeholderTextColor="#9C94C4" /></View>;
+  return <View><Text className="text-xs font-display font-black text-ink/50 mb-1.5">{label}</Text><TextInput {...props} autoCapitalize={props.keyboardType === 'email-address' ? 'none' : 'words'} className="font-sans border border-ink/10 rounded-2xl bg-surface px-4 py-3 text-sm text-ink" placeholderTextColor="#9C94C4" /></View>;
 }

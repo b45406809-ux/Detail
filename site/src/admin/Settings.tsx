@@ -13,6 +13,7 @@ type SettingsConfig = {
   switches?: Record<string, boolean>;
   supportCopy?: string;
   bookingEnabled?: boolean;
+  specialtyServicesEnabled?: boolean;
   voiceCallLimitSeconds?: number;
   commissionDebtLimit?: number;
 };
@@ -43,6 +44,7 @@ export function Settings() {
     try {
       await mutateAdmin('update_kill_switch', { key, value, reason, idempotencyKey: crypto.randomUUID() });
       if (key === 'bookingLaunch') setConfig(current => ({ ...current, bookingEnabled: value === true }));
+      else if (key === 'specialtyServicesEnabled') setConfig(current => ({ ...current, specialtyServicesEnabled: value === true }));
       else if (key === 'supportCopy') setConfig(current => ({ ...current, supportCopy: String(value ?? '') }));
       else if (key === 'voiceCallLimitSeconds') setConfig(current => ({ ...current, voiceCallLimitSeconds: Number(value) }));
       else if (key === 'commissionDebtLimit') setConfig(current => ({ ...current, commissionDebtLimit: Number(value) }));
@@ -66,6 +68,12 @@ export function Settings() {
         </span>
         <input type="checkbox" checked={key === 'bookingLaunch' ? !!config.bookingEnabled : !!config.switches?.[key]} onChange={event => void save(key, event.target.checked)} />
       </label>)}
+    </article>
+    <article className="panel settings-list">
+      <label><span><b>Laundry and carpet cleaning</b><small>Enable once both mobile updates are available.</small></span>
+        <input type="checkbox" checked={!!config.specialtyServicesEnabled} disabled={loading}
+          onChange={event => void save('specialtyServicesEnabled', event.target.checked)} />
+      </label>
     </article>
     <article className="panel">
       <h2>Cleaner commission due limit</h2>

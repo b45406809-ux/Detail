@@ -1,9 +1,12 @@
+import { appAlert } from '@/components/AppDialog';
 import { goBackSafely } from '@/utils/navigation';
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
+import { Linking, View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
+
+const PRIVACY_POLICY_URL = 'https://detailapp.co.zw/privacy.html';
 
 const SECTIONS = [
   {
@@ -12,11 +15,11 @@ const SECTIONS = [
   },
   {
     title: '2. Location',
-    body: 'Location helps find nearby cleaners, choose or confirm a booking location, and show progress on an active booking. If a cleaner chooses to go online, Detail shares the cleaner’s location for matching while online and for customer tracking while assigned to an active booking. A cleaner can go offline or change device permissions to stop availability sharing. Location permissions are optional for general app access, but location-based features need the relevant permission.',
+    body: 'Location helps find nearby cleaners, choose or confirm a booking location, and show progress on an active booking. With background location permission, Detail collects a cleaner’s location while the cleaner is online or on an active booking, even when the app is closed or not in use. We use this location to match online cleaners with nearby requests and to show customers their assigned cleaner’s arrival. We do not use location for advertising. A cleaner can go offline or change device permissions to stop availability sharing. Location permissions are optional for general app access, but location-based features need the relevant permission.',
   },
   {
     title: '3. Photos, chat, and voice calls',
-    body: 'Photos are processed when you choose to add a profile photo, cleaner portfolio image, booking or completion photo, chat photo, or support evidence. Cleaner profile selfies are visible to customers browsing cleaner profiles and quotes. Vehicle and home photos supplied with a booking are shared with eligible cleaners reviewing that booking. Booking chat, including voice notes, is available to the booking participants for 24 hours. After that, retained chat records and media are accessible only to authorized Detail administrators for support and safety. Voice notes are stored as private booking media and can be played by the other booking participant during the 24-hour access period. Common abusive language is screened before text messages are stored, and users can report messages or block a booking partner. The 24-hour access period is not a database deletion period.',
+    body: 'Photos are processed when you choose to add a profile photo, cleaner portfolio image, booking or completion photo, chat photo, or support evidence. Cleaner profile selfies are visible to customers browsing cleaner profiles and quotes. Vehicle and home photos supplied with a booking are shared with eligible cleaners reviewing that booking. Booking chat, including voice notes, is available to the booking participants for 24 hours. After that, retained chat records and media are accessible only to authorized Detail administrators for support and safety. Voice notes are stored as private booking media and can be played by the other booking participant during the 24-hour access period. Common abusive language is screened before text messages are stored, and users can report messages or block a booking partner. The 24-hour access period is not a database deletion period. Twilio processes call connection information and carries audio when you make an in-app voice call. Detail does not provide call recording.',
   },
   {
     title: '4. Identity checks',
@@ -28,7 +31,7 @@ const SECTIONS = [
   },
   {
     title: '6. Service providers and sharing',
-    body: 'Information is shared with the customer and cleaner involved in a booking and with providers that deliver app services. Current providers include Supabase for authentication and the marketplace backend, Cloudflare R2 for private media, Mapbox for maps and routes, Didit for identity checks, Paynow for payments, Resend for email, SMSPOP for SMS, Meta for WhatsApp messages, Expo Push Service, Apple Push Notification service and Firebase Cloud Messaging for push delivery as configured, and Apple or Google when you choose their sign-in option. We do not sell personal information.',
+    body: 'Information is shared with the customer and cleaner involved in a booking and with providers that deliver app services. Current providers include Supabase for authentication and the marketplace backend, Cloudflare R2 for private media, Mapbox for maps and routes, Didit for identity checks, Paynow for payments, Resend for email, SMSPOP for SMS, Meta for WhatsApp messages, Twilio for in-app voice calls, Expo Push Service, Apple Push Notification service and Firebase Cloud Messaging for push delivery as configured, and Apple or Google when you choose their sign-in option. We do not sell personal information.',
   },
   {
     title: '7. Notifications and marketing',
@@ -50,27 +53,38 @@ const SECTIONS = [
 
 export default function PrivacyPolicyScreen() {
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-slate-100">
+    <SafeAreaView className="flex-1 bg-surface">
+      <View className="flex-row items-center gap-3 px-5 pt-4 pb-4 border-b border-ink/10">
         <TouchableOpacity
           onPress={() => goBackSafely()}
           className="w-10 h-10 bg-slate-50 rounded-2xl items-center justify-center"
         >
           <ArrowLeft size={18} color="#0f172a" />
         </TouchableOpacity>
-        <Text className="text-xl font-display font-black text-slate-900">Privacy Policy</Text>
+        <Text className="text-xl font-display font-black text-ink">Privacy Policy</Text>
       </View>
 
       <ScrollView contentContainerClassName="px-5 pt-6 pb-16" showsVerticalScrollIndicator={false}>
-        <Text className="font-sans text-xs text-slate-400 font-medium mb-6">
-          Last updated: October 2026
+        <Text className="font-sans text-xs text-ink/65 font-medium mb-6">
+          Last updated: 4 December 2026
+        </Text>
+        <Text className="font-sans text-[15px] leading-6 text-ink/65 mb-6">
+          Catalyst Labs (PRIVATE) Limited operates Detail: Cleaning Services. This policy explains how we handle your information.
         </Text>
         {SECTIONS.map(({ title, body }) => (
           <View key={title} className="mb-6">
-            <Text className="text-base font-display font-black text-slate-900 mb-2">{title}</Text>
-            <Text className="font-sans text-sm text-slate-600 font-medium leading-relaxed">{body}</Text>
+            <Text className="text-base font-display font-black text-ink mb-2">{title}</Text>
+            <Text className="font-sans text-sm text-ink/65 font-medium leading-relaxed">{body}</Text>
           </View>
         ))}
+        <TouchableOpacity
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL(PRIVACY_POLICY_URL).catch(() =>
+            appAlert('Could not open the browser', PRIVACY_POLICY_URL)
+          )}
+        >
+          <Text className="font-sans font-semibold text-accent">View the privacy policy on the web</Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );

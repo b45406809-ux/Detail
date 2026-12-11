@@ -30,7 +30,7 @@ export function toCleanerBookingSummary(job: Json) {
     : {};
   const selections = source.selections && typeof source.selections === 'object' && !Array.isArray(source.selections) ? source.selections as Json : {};
   const choices = source.choices && typeof source.choices === 'object' && !Array.isArray(source.choices) ? source.choices as Json : {};
-  const category = job.category === 'CAR' ? 'CAR' : 'HOUSE';
+  const category = job.category === 'CAR' || job.category === 'LAUNDRY' || job.category === 'CARPET' ? job.category : 'HOUSE';
   const conditionValue = String(source.condition ?? choices.condition ?? '').trim().toUpperCase().replace(/[^A-Z]+/g, '_').replace(/^_|_$/g, '');
   const condition = category === 'HOUSE'
     ? ({ LIGHT: 'LIGHT', MODERATE: 'MODERATE', NORMAL: 'MODERATE', NORMAL_MODERATE: 'MODERATE', HEAVY: 'HEAVY', VERY_HEAVY: 'HEAVY' } as Record<string, string>)[conditionValue]
@@ -40,7 +40,16 @@ export function toCleanerBookingSummary(job: Json) {
     ...(Array.isArray(direct) ? direct : []),
     ...(Array.isArray(selections[key]) ? selections[key] as unknown[] : []),
   ], allowed);
-  const checklist: Json = category === 'HOUSE'
+  const checklist: Json = category === 'LAUNDRY' || category === 'CARPET'
+    ? {
+        category, quantity: positiveCount(source.quantity),
+        transport: safeStrings([source.transport], ['ON_SITE','CLEANER','CUSTOMER'])[0],
+        tasks: safeStrings(source.tasks,['Wash','Dry','Fold','Iron']),
+        itemType: safeStrings([source.itemType],['Fitted carpet','Removable rug'])[0],
+        size: safeStrings([source.size],['Small','Medium','Large'])[0],
+        condition: safeStrings([source.condition],['Light','Normal','Heavy'])[0],
+      }
+    : category === 'HOUSE'
     ? {
         category,
         areas: [...new Set([...selected(source.areas, 'areas', HOUSE_AREAS), ...safeStrings(selections.rooms, HOUSE_AREAS), ...safeStrings(selections.parts, HOUSE_PARTS)])],
@@ -81,6 +90,7 @@ export function toCleanerBookingSummary(job: Json) {
     ? job.data as Json
     : {};
   const isPublicWashSite = category === 'CAR' && data.serviceMode === 'VISIT_WASH';
+  const specialty = category === 'LAUNDRY' || category === 'CARPET';
   const lat = Number(location.lat), lng = Number(location.lng);
   return {
     id: job.id,
@@ -90,11 +100,9 @@ export function toCleanerBookingSummary(job: Json) {
     checklist,
     description: '',
     location: {
-      // Cleaners get the exact pin for every job so they can estimate travel.
-      // A selected public car wash also exposes its address; residential/mobile
-      // jobs keep the street address hidden until a quote is accepted.
-      lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : 0,
-      lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? lng : 0,
+      // Specialty requests share an approximate area before a quote is accepted.
+      lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? specialty ? Math.round(lat * 100) / 100 : lat : 0,
+      lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? specialty ? Math.round(lng * 100) / 100 : lng : 0,
       address: isPublicWashSite ? safeText(location.address, 180) || 'Selected car wash' : 'Approximate area',
     },
     scheduledTime: job.scheduledtime,

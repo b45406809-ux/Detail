@@ -216,6 +216,7 @@ export default function HomeScreen() {
         if (needsCleanerVerificationTopUp(profile)) {
           appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [
             { text: 'Not now', style: 'cancel' },
+            { text: 'Already paid? Check payment', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1', recheck: '1' } }) },
             { text: 'Add $2.00', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } }) },
           ]);
           return;
@@ -404,7 +405,7 @@ export default function HomeScreen() {
 
   if (!profile) {
     return (
-      <View className="flex-1 items-center justify-center bg-white">
+      <View className="flex-1 items-center justify-center bg-surface">
         <ActivityIndicator color="#3906D2" size="large" />
       </View>
     );
@@ -576,7 +577,7 @@ export default function HomeScreen() {
             accessibilityLabel="Open booking panel"
             onPress={() => { setIsSheetCollapsed(false); snapSheet('normal'); }}
             activeOpacity={0.9}
-            className="absolute left-5 right-5 bottom-3 bg-white rounded-2xl px-4 py-4 flex-row items-center gap-3 border border-white/80"
+            className="absolute left-5 right-5 bottom-3 bg-surface rounded-2xl px-4 py-4 flex-row items-center gap-3 border border-white/80"
             style={{ zIndex: 20, shadowColor: '#150256', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 10 }}
           >
             <View className="w-9 h-9 bg-accent rounded-xl items-center justify-center"><Plus size={18} color="#fff" /></View>
@@ -627,7 +628,7 @@ export default function HomeScreen() {
             accessibilityLabel="Open cleaner panel"
             onPress={() => { setIsSheetCollapsed(false); snapSheet('normal'); }}
             activeOpacity={0.9}
-            className="absolute left-5 right-5 bottom-3 bg-white rounded-2xl px-4 py-4 flex-row items-center gap-3 border border-white/80"
+            className="absolute left-5 right-5 bottom-3 bg-surface rounded-2xl px-4 py-4 flex-row items-center gap-3 border border-white/80"
             style={{ zIndex: 20, shadowColor: '#150256', shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 4 }, elevation: 10 }}
           >
             <View className={`w-3 h-3 rounded-full ${cleanerStatus === 'AVAILABLE' ? 'bg-emerald-500' : 'bg-slate-300'}`} />
@@ -651,26 +652,26 @@ function CustomerPanel({ favorites, recentJobs, onCreateBooking }: {
         <TouchableOpacity
           onPress={() => onCreateBooking('HOUSE')}
           activeOpacity={0.85}
-          className="flex-1 bg-white border border-slate-100 rounded-2xl p-4 items-center"
+          className="flex-1 bg-surface border border-ink/10 rounded-2xl p-4 items-center"
         >
           <View className="w-11 h-11 bg-accent/10 rounded-xl items-center justify-center mb-2">
             <HomeIcon size={20} color="#3906D2" />
           </View>
-          <Text className="text-xs font-display font-black text-slate-900">House</Text>
+          <Text className="text-xs font-display font-black text-ink">House</Text>
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => onCreateBooking('CAR')}
           activeOpacity={0.85}
-          className="flex-1 bg-white border border-slate-100 rounded-2xl p-4 items-center"
+          className="flex-1 bg-surface border border-ink/10 rounded-2xl p-4 items-center"
         >
           <View className="w-11 h-11 bg-accent/10 rounded-xl items-center justify-center mb-2">
             <Car size={20} color="#3906D2" />
           </View>
-          <Text className="text-xs font-display font-black text-slate-900">Car</Text>
+          <Text className="text-xs font-display font-black text-ink">Car</Text>
         </TouchableOpacity>
       </View>
 
-      <TouchableOpacity onPress={() => router.push('/cleaners')} className="flex-row items-center gap-3 bg-white border border-slate-100 rounded-2xl px-4 py-3.5 mb-5">
+      <TouchableOpacity onPress={() => router.push('/cleaners')} className="flex-row items-center gap-3 bg-surface border border-ink/10 rounded-2xl px-4 py-3.5 mb-5">
         <View className="w-9 h-9 bg-accent/10 rounded-xl items-center justify-center"><Search size={17} color="#3906D2" /></View>
         <View className="flex-1"><Text className="text-sm font-display font-black text-ink">Find a cleaner</Text><Text className="font-sans text-[11px] text-ink/45">Search verified professionals and save favorites</Text></View>
         <ChevronRight size={17} color="#9C94C4" />
@@ -853,7 +854,7 @@ function CleanerPanel({
       {isAvailable && (
         <LocationFreshness updatedAt={locationUpdatedAt} />
       )}
-      <View className="flex-row items-center justify-between rounded-2xl bg-white p-4 mb-4"><View className="flex-1 pr-3"><Text className="font-display font-black text-ink">Show my area on customer maps</Text><Text className="font-sans text-xs text-ink/50 mt-1">When online, customers can see your approximate area. Your exact location is not shown on the map.</Text></View><Switch accessibilityLabel="Show my approximate area on customer maps" value={mapVisibility} disabled={mapVisibilityBusy} onValueChange={onChangeMapVisibility} /></View>
+      <View className="flex-row items-center justify-between rounded-2xl bg-surface p-4 mb-4"><View className="flex-1 pr-3"><Text className="font-display font-black text-ink">Show my area on customer maps</Text><Text className="font-sans text-xs text-ink/50 mt-1">When online, customers can see your approximate area. Your exact location is not shown on the map.</Text></View><Switch accessibilityLabel="Show my approximate area on customer maps" value={mapVisibility} disabled={mapVisibilityBusy} onValueChange={onChangeMapVisibility} /></View>
       <TouchableOpacity onPress={()=>router.push('/instant-offers')} className="flex-row items-center justify-between rounded-2xl bg-accent/10 border border-accent/20 px-4 py-3 mb-4">
         <Text className="font-display font-black text-accent">Nearby instant offers</Text><ChevronRight size={18} color="#3906D2"/>
       </TouchableOpacity>
@@ -864,10 +865,10 @@ function CleanerPanel({
           { label: 'Rating', value: profile.ratingAverage?.toFixed(1) ?? '—', icon: Star },
           { label: 'Earned', value: totalEarnings === null ? '—' : `$${totalEarnings.toFixed(2)}`, icon: DollarSign },
         ].map(({ label, value, icon: Icon }) => (
-          <View key={label} className="flex-1 bg-white rounded-2xl p-3 items-center border border-slate-100">
+          <View key={label} className="flex-1 bg-surface rounded-2xl p-3 items-center border border-ink/10">
             <Icon size={16} color="#3906D2" />
-            <Text className="text-base font-display font-black text-slate-900 mt-1">{String(value)}</Text>
-            <Text className="font-sans text-[10px] font-bold text-slate-400 uppercase tracking-wider">{label}</Text>
+            <Text className="text-base font-display font-black text-ink mt-1">{String(value)}</Text>
+            <Text className="font-sans text-[10px] font-bold text-ink/65 uppercase tracking-wider">{label}</Text>
           </View>
         ))}
       </View>
@@ -879,30 +880,30 @@ function CleanerPanel({
           </Text>
           <Text className="font-sans text-xs text-ink/50 mb-2">Nearby requests you can quote on. Budgets are customer estimates.</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
-            {([['ALL', 'All services'], ['HOUSE', 'House'], ['CAR', 'Car']] as const).map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: jobCategory === value }} onPress={() => setJobCategory(value)} className={`rounded-full px-4 py-2 ${jobCategory === value ? 'bg-accent' : 'bg-white border border-slate-200'}`}><Text className={`text-xs font-sans-bold ${jobCategory === value ? 'text-white' : 'text-slate-700'}`}>{label}</Text></TouchableOpacity>)}
+            {([['ALL', 'All services'], ['HOUSE', 'House'], ['CAR', 'Car']] as const).map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: jobCategory === value }} onPress={() => setJobCategory(value)} className={`rounded-full px-4 py-2 ${jobCategory === value ? 'bg-accent' : 'bg-surface border border-slate-200'}`}><Text className={`text-xs font-sans-bold ${jobCategory === value ? 'text-white' : 'text-slate-700'}`}>{label}</Text></TouchableOpacity>)}
           </ScrollView>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
-            {([['latest', 'Newest'], ['nearest', 'Nearest'], ['budget-high', 'Budget: high'], ['budget-low', 'Budget: low'], ['duration', 'Shortest job']] as const).map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: jobSort === value }} onPress={() => setJobSort(value)} className={`rounded-full px-4 py-2 ${jobSort === value ? 'bg-accent' : 'bg-white border border-slate-200'}`}><Text className={`text-xs font-sans-bold ${jobSort === value ? 'text-white' : 'text-slate-700'}`}>{label}</Text></TouchableOpacity>)}
+            {([['latest', 'Newest'], ['nearest', 'Nearest'], ['budget-high', 'Budget: high'], ['budget-low', 'Budget: low'], ['duration', 'Shortest job']] as const).map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: jobSort === value }} onPress={() => setJobSort(value)} className={`rounded-full px-4 py-2 ${jobSort === value ? 'bg-accent' : 'bg-surface border border-slate-200'}`}><Text className={`text-xs font-sans-bold ${jobSort === value ? 'text-white' : 'text-slate-700'}`}>{label}</Text></TouchableOpacity>)}
           </ScrollView>
           {jobsLoading ? (
-            <View accessibilityRole="progressbar" accessibilityLabel="Loading nearby jobs" className="bg-white rounded-2xl p-5 border border-slate-100">
+            <View accessibilityRole="progressbar" accessibilityLabel="Loading nearby jobs" className="bg-surface rounded-2xl p-5 border border-ink/10">
               <View className="h-4 w-2/3 rounded-full bg-[#EBE8F7] mb-3" />
               <View className="h-3 w-4/5 rounded-full bg-canvas" />
             </View>
           ) : jobsError ? (
-            <View className="bg-white rounded-2xl p-5 border border-slate-100 items-center">
+            <View className="bg-surface rounded-2xl p-5 border border-ink/10 items-center">
               <Text accessibilityRole="alert" className="text-center text-sm text-ink/60">Could not load nearby jobs. Check your connection and try again.</Text>
               <TouchableOpacity accessibilityRole="button" onPress={onRetryJobs} className="mt-3 rounded-xl bg-accent px-5 py-3"><Text className="font-display font-bold text-white">Try again</Text></TouchableOpacity>
             </View>
           ) : !currentLocation ? (
-            <View className="bg-white rounded-2xl p-5 border border-slate-100"><Text className="text-sm text-ink/60 text-center">Enable location to see nearby jobs.</Text></View>
+            <View className="bg-surface rounded-2xl p-5 border border-ink/10"><Text className="text-sm text-ink/60 text-center">Enable location to see nearby jobs.</Text></View>
           ) : displayJobs.length === 0 ? (
-            <View className="bg-white rounded-2xl p-8 items-center border border-slate-100">
+            <View className="bg-surface rounded-2xl p-8 items-center border border-ink/10">
               <View className="w-14 h-14 bg-accent/10 rounded-2xl items-center justify-center mb-3">
                 <CheckCircle size={28} color="#3906D2" />
               </View>
-              <Text className="text-sm font-display font-black text-slate-900 text-center">{availableJobs.length ? 'No requests match this filter' : 'No jobs nearby right now'}</Text>
-              <Text className="font-sans text-xs text-slate-400 font-medium text-center mt-1">
+              <Text className="text-sm font-display font-black text-ink text-center">{availableJobs.length ? 'No requests match this filter' : 'No jobs nearby right now'}</Text>
+              <Text className="font-sans text-xs text-ink/65 font-medium text-center mt-1">
                 {availableJobs.length ? 'Choose another service to see more requests.' : "You'll get a notification as soon as one is posted"}
               </Text>
             </View>
@@ -925,7 +926,7 @@ function CleanerPanel({
                     key={job.id}
                     onPress={() => router.push({ pathname: '/job/[jobId]', params: { jobId: job.id } })}
                     testID="available-job-card"
-                    className="bg-white rounded-2xl p-4 border border-slate-100 flex-row items-center gap-3"
+                    className="bg-surface rounded-2xl p-4 border border-ink/10 flex-row items-center gap-3"
                     activeOpacity={0.8}
                   >
                     {/* Thumb or category icon */}
@@ -942,7 +943,7 @@ function CleanerPanel({
                     {/* Body */}
                     <View className="flex-1">
                       <View className="flex-row items-center justify-between mb-0.5">
-                        <Text className="text-sm font-display font-black text-slate-900 flex-1" numberOfLines={1}>
+                        <Text className="text-sm font-display font-black text-ink flex-1" numberOfLines={1}>
                           {job.serviceType}
                         </Text>
                         <View className="bg-accent px-2.5 py-1 rounded-lg ml-2">
@@ -952,11 +953,11 @@ function CleanerPanel({
                         </View>
                       </View>
 
-                      <Text className="font-sans text-xs text-slate-400 font-medium mb-1.5" numberOfLines={1}>
+                      <Text className="font-sans text-xs text-ink/65 font-medium mb-1.5" numberOfLines={1}>
                         {job.location?.address}
                       </Text>
                       {!!scopeLabel && (
-                        <Text className="font-sans text-[11px] text-slate-600 font-medium mb-1.5" numberOfLines={2}>
+                        <Text className="font-sans text-[11px] text-ink/65 font-medium mb-1.5" numberOfLines={2}>
                           Scope: {scopeLabel}
                         </Text>
                       )}
@@ -964,16 +965,16 @@ function CleanerPanel({
                       <View className="flex-row items-center gap-3">
                         <View className="flex-row items-center gap-1">
                           <MapPin size={11} color="#3906D2" />
-                          <Text className="font-sans text-[11px] font-bold text-slate-500">Approximate area</Text>
+                          <Text className="font-sans text-[11px] font-bold text-ink/65">Approximate area</Text>
                         </View>
                         <View className="flex-row items-center gap-1">
                           <Clock size={11} color="#94a3b8" />
-                          <Text className="font-sans text-[11px] font-bold text-slate-400">
+                          <Text className="font-sans text-[11px] font-bold text-ink/65">
                             {durationLabel}
                           </Text>
                         </View>
                         {Array.isArray(job.photos) && job.photos.length > 0 && (
-                          <View className="flex-row items-center gap-1"><ImageIcon size={11} color="#94a3b8" /><Text className="font-sans text-[10px] font-bold text-slate-400">{job.photos.length}</Text></View>
+                          <View className="flex-row items-center gap-1"><ImageIcon size={11} color="#94a3b8" /><Text className="font-sans text-[10px] font-bold text-ink/65">{job.photos.length}</Text></View>
                         )}
                       </View>
                     </View>
