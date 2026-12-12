@@ -43,7 +43,16 @@ function DatabaseUsage() {
       <div className="row"><b>Google sign-in · last 30 days</b><span>{activity ? `${Number(activity.googleActiveAccounts30d).toLocaleString()} active accounts linked to Google. Account count, not sign-in events.` : 'Google-linked active-account count is unavailable.'}</span></div>
       <div className="row"><b>Apple sign-in · last 30 days</b><span>{activity ? `${Number(activity.appleActiveAccounts30d).toLocaleString()} active accounts linked to Apple. Account count, not sign-in events.` : 'Apple-linked active-account count is unavailable.'}</span></div>
     </div><p className="muted">App-side activity helps spot trends but does not replace provider invoices or quota reporting. Usage is read when you open or manually refresh this page. Provider reports refresh twice daily.</p>
-    <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Open Supabase dashboard ↗</a>
+    <nav className="provider-dashboard-links" aria-label="Provider dashboards">
+      <a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase ↗</a>
+      <a href="https://console.mapbox.com/account/" target="_blank" rel="noreferrer">Mapbox usage ↗</a>
+      <a href="https://console.twilio.com/us1/monitor/usage" target="_blank" rel="noreferrer">Twilio usage ↗</a>
+      <a href="https://resend.com/overview" target="_blank" rel="noreferrer">Resend ↗</a>
+      <a href="https://us.posthog.com/settings/project" target="_blank" rel="noreferrer">PostHog ↗</a>
+      <a href="https://dash.cloudflare.com/" target="_blank" rel="noreferrer">Cloudflare ↗</a>
+      <a href="https://business.didit.me/" target="_blank" rel="noreferrer">Didit ↗</a>
+      <a href="https://www.paynow.co.zw/" target="_blank" rel="noreferrer">Paynow ↗</a>
+    </nav>
   </article>;
 }
 
