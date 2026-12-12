@@ -43,4 +43,3 @@ jobs:
           releaseFiles: ${{ steps.bundle.outputs.path }}
           tracks: production
           status: draft
-          changesNotSentForReview: true
