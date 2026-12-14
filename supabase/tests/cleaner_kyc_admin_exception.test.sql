@@ -14,40 +14,39 @@ values
  ('45140000-0000-4000-8000-000000000009','authenticated','authenticated','kyc-ex-unpaid@detail.invalid','',now(),'{}','{}',now(),now());
 set local role service_role;
 select set_config('request.jwt.claim.role','service_role',true);
-insert into public.users(id,email,displayName,photoURL,cleanerSelfieAt,role,verificationStatus,commissionBalance,cleanerOnboardingComplete,cleanerAgreementAccepted,hasAgreedToTerms)
+insert into public.users(id,email,displayName,photoURL,cleanerSelfieAt,role,verificationStatus,balance,commissionBalance,cleanerOnboardingComplete,cleanerAgreementAccepted,hasAgreedToTerms)
 values
- ('45140000-0000-4000-8000-000000000001','kyc-ex-admin@detail.invalid','KYC Exception Admin','',null,'ADMIN','NOT_STARTED',0,false,false,true),
- ('45140000-0000-4000-8000-000000000002','kyc-ex-paid@detail.invalid','Paid Applicant','detail-media/profile-photos/45140000-0000-4000-8000-000000000002/avatar.jpg',now(),'CLEANER','NOT_STARTED',2,false,false,true),
- ('45140000-0000-4000-8000-000000000003','kyc-ex-existing-fee@detail.invalid','Fee Already Settled','detail-media/profile-photos/45140000-0000-4000-8000-000000000003/avatar.jpg',now(),'CLEANER','PENDING',1,false,false,true),
- ('45140000-0000-4000-8000-000000000004','kyc-ex-pending@detail.invalid','Pending Payment','detail-media/profile-photos/45140000-0000-4000-8000-000000000004/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,false,false,true),
- ('45140000-0000-4000-8000-000000000005','kyc-ex-refunded@detail.invalid','Refunded Payment','detail-media/profile-photos/45140000-0000-4000-8000-000000000005/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,false,false,true),
- ('45140000-0000-4000-8000-000000000006','kyc-ex-wrong-owner@detail.invalid','Wrong Payment Owner','detail-media/profile-photos/45140000-0000-4000-8000-000000000006/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,false,false,true),
- ('45140000-0000-4000-8000-000000000007','kyc-ex-failed@detail.invalid','Failed Identity','detail-media/profile-photos/45140000-0000-4000-8000-000000000007/avatar.jpg',now(),'CLEANER','REJECTED',2,false,false,true),
- ('45140000-0000-4000-8000-000000000008','kyc-ex-settled-entitlement@detail.invalid','Settled Fee Entitlement','detail-media/profile-photos/45140000-0000-4000-8000-000000000008/avatar.jpg',now(),'CLEANER','NOT_STARTED',1,false,false,true),
- ('45140000-0000-4000-8000-000000000009','kyc-ex-unpaid@detail.invalid','Unpaid Applicant','detail-media/profile-photos/45140000-0000-4000-8000-000000000009/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,false,false,true)
+ ('45140000-0000-4000-8000-000000000001','kyc-ex-admin@detail.invalid','KYC Exception Admin','',null,'ADMIN','NOT_STARTED',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000002','kyc-ex-paid@detail.invalid','Paid Applicant','detail-media/profile-photos/45140000-0000-4000-8000-000000000002/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000003','kyc-ex-existing-fee@detail.invalid','Fee Already Settled','detail-media/profile-photos/45140000-0000-4000-8000-000000000003/avatar.jpg',now(),'CLEANER','PENDING',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000004','kyc-ex-pending@detail.invalid','Pending Payment','detail-media/profile-photos/45140000-0000-4000-8000-000000000004/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000005','kyc-ex-refunded@detail.invalid','Refunded Payment','detail-media/profile-photos/45140000-0000-4000-8000-000000000005/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000006','kyc-ex-wrong-owner@detail.invalid','Wrong Payment Owner','detail-media/profile-photos/45140000-0000-4000-8000-000000000006/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,0,false,false,true),
+ ('45140000-0000-4000-8000-000000000007','kyc-ex-failed@detail.invalid','Failed Identity','detail-media/profile-photos/45140000-0000-4000-8000-000000000007/avatar.jpg',now(),'CLEANER','REJECTED',2,2,false,false,true),
+ ('45140000-0000-4000-8000-000000000008','kyc-ex-settled-entitlement@detail.invalid','Settled Fee Entitlement','detail-media/profile-photos/45140000-0000-4000-8000-000000000008/avatar.jpg',now(),'CLEANER','NOT_STARTED',2,2,false,false,true),
+ ('45140000-0000-4000-8000-000000000009','kyc-ex-unpaid@detail.invalid','Unpaid Applicant','detail-media/profile-photos/45140000-0000-4000-8000-000000000009/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,0,false,false,true)
 on conflict(id) do update set role=excluded.role,photoURL=excluded.photoURL,cleanerSelfieAt=excluded.cleanerSelfieAt,
-  verificationStatus=excluded.verificationStatus,commissionBalance=excluded.commissionBalance,
+  verificationStatus=excluded.verificationStatus,balance=excluded.balance,commissionBalance=excluded.commissionBalance,
   cleanerOnboardingComplete=excluded.cleanerOnboardingComplete,cleanerAgreementAccepted=excluded.cleanerAgreementAccepted,hasAgreedToTerms=excluded.hasAgreedToTerms;
 insert into public.adminRoles(userId,elevated,permissions) values('45140000-0000-4000-8000-000000000001',true,array['users.manage']);
 insert into public.privateKyc(userId,provider,sessionId,status) values('45140000-0000-4000-8000-000000000002','didit','synthetic-session','Pending');
 
 insert into public.payments(id,customerId,provider,reference,amount,currency,status,data) values
- ('kyc-ex-paid-payment','45140000-0000-4000-8000-000000000002','PAYNOW','kyc-ex-ref-paid',2,'USD','PAID','{"type":"wallet_topup","purpose":"VERIFICATION"}'),
- ('kyc-ex-existing-fee-payment','45140000-0000-4000-8000-000000000003','PAYNOW','kyc-ex-ref-existing',2,'USD','PAID','{"type":"wallet_topup","purpose":"VERIFICATION"}'),
+ ('kyc-ex-paid-payment','45140000-0000-4000-8000-000000000002','PAYNOW','kyc-ex-ref-paid',2,'USD','PENDING','{"type":"wallet_topup","purpose":"VERIFICATION","channel":"ECOCASH"}'),
+ ('kyc-ex-existing-fee-payment','45140000-0000-4000-8000-000000000003','PAYNOW','kyc-ex-ref-existing',2,'USD','PENDING','{"type":"wallet_topup","purpose":"VERIFICATION","channel":"ECOCASH"}'),
  ('kyc-ex-pending-payment','45140000-0000-4000-8000-000000000004','PAYNOW','kyc-ex-ref-pending',2,'USD','PENDING','{"type":"wallet_topup","purpose":"VERIFICATION"}'),
  ('kyc-ex-refunded-payment','45140000-0000-4000-8000-000000000005','PAYNOW','kyc-ex-ref-refunded',2,'USD','REFUNDED','{"type":"wallet_topup","purpose":"VERIFICATION"}'),
  ('kyc-ex-wrong-owner-payment','45140000-0000-4000-8000-000000000001','PAYNOW','kyc-ex-ref-wrong-owner',2,'USD','PAID','{"type":"wallet_topup","purpose":"VERIFICATION"}'),
  ('kyc-ex-failed-payment','45140000-0000-4000-8000-000000000007','PAYNOW','kyc-ex-ref-failed',2,'USD','PAID','{"type":"wallet_topup","purpose":"VERIFICATION"}');
-insert into public.walletTransactions(id,userId,paymentId,type,amount,balanceType,status,description,idempotencyKey) values
- ('kyc-ex-paid-credit','45140000-0000-4000-8000-000000000002','kyc-ex-paid-payment','CREDIT',2,'COMMISSION','COMPLETED','Paynow top-up','wallet_topup_kyc-ex-paid-payment'),
- ('kyc-ex-existing-credit','45140000-0000-4000-8000-000000000003','kyc-ex-existing-fee-payment','CREDIT',2,'COMMISSION','COMPLETED','Paynow top-up','wallet_topup_kyc-ex-existing-fee-payment'),
- ('kyc-ex-existing-fee','45140000-0000-4000-8000-000000000003',null,'DEBIT',1,'COMMISSION','COMPLETED','One-time Didit cleaner identity verification fee','cleaner_kyc_fee_45140000-0000-4000-8000-000000000003'),
- ('kyc-ex-entitlement-fee','45140000-0000-4000-8000-000000000008',null,'DEBIT',1,'GENERAL','COMPLETED','One-time Didit cleaner identity verification fee','cleaner_kyc_fee_45140000-0000-4000-8000-000000000008');
-update public.users set cleanerVerificationFeePaidAt=now() where id='45140000-0000-4000-8000-000000000003';
+select public.apply_paynow_status('kyc-ex-ref-paid','Paid',2);
+select public.apply_paynow_status('kyc-ex-ref-existing','Paid',2);
+select public.charge_cleaner_verification_fee('45140000-0000-4000-8000-000000000003');
+select public.record_wallet_transaction('45140000-0000-4000-8000-000000000008','DEBIT',1,'COMMISSION','One-time Didit cleaner identity verification fee','cleaner_kyc_fee_45140000-0000-4000-8000-000000000008',null,null);
+update public.users set cleanerVerificationFeePaidAt=null where id='45140000-0000-4000-8000-000000000008';
 
 select is((public.admin_accept_cleaner_kyc_exception('45140000-0000-4000-8000-000000000001','45140000-0000-4000-8000-000000000002','Synthetic paid exception test','kyc-exception-paid-key-0001')->>'ok')::boolean,true,'settled $2 verification payment funds exactly one $1 fee and grants the exception');
 select is((select verificationStatus from public.users where id='45140000-0000-4000-8000-000000000002'),'NOT_STARTED','exception does not forge a Didit pass');
-select is((select commissionBalance from public.users where id='45140000-0000-4000-8000-000000000002'),1.00::numeric,'the remaining $1 commission credit is preserved');
+select ok((select balance=1.00 and commissionBalance=1.00 and (select count(*)=1 from public.walletTransactions where userId='45140000-0000-4000-8000-000000000002' and type='DEBIT' and amount=1 and status='COMPLETED') from public.users where id='45140000-0000-4000-8000-000000000002'),'exactly one settled $1 fee leaves $1 in both aggregate and commission balances');
 select is((select data->>'paymentId' from public.adminAuditEvents where id='kyc-exception-paid-key-0001'),'kyc-ex-paid-payment','exception binds to this cleaner’s settled verification payment');
 select is((select data->>'newOnboardingState' from public.adminAuditEvents where id='kyc-exception-paid-key-0001'),'ACCEPTED_BY_ADMIN_ID_OPTIONAL','audit records the distinct onboarding state');
 select is((public.admin_accept_cleaner_kyc_exception('45140000-0000-4000-8000-000000000001','45140000-0000-4000-8000-000000000002','Synthetic paid exception test','kyc-exception-paid-key-0001')->>'replayed')::boolean,true,'reopening with the same idempotency key safely replays');

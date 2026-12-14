@@ -34,6 +34,16 @@ async function restWrite(table, method, body, query = '') {
   return response.json().catch(() => []);
 }
 
+async function rpc(name, body) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Local synthetic settlement RPC failed (HTTP ${response.status}).`);
+  return response.json();
+}
+
 async function runCleanerKycExceptionSmoke(page) {
   const idTag = crypto.randomUUID().replaceAll('-', '').slice(0, 18);
   const email = `kyc-exception-${runId}-${idTag}@example.invalid`;
@@ -50,18 +60,16 @@ async function runCleanerKycExceptionSmoke(page) {
     if (!cleanerId) throw new Error('Synthetic cleaner account did not return an ID.');
     await restWrite('users', 'PATCH', {
       role: 'CLEANER', verificationstatus: 'NOT_STARTED', cleaneronboardingcomplete: false,
-      cleaneragreementaccepted: false, commissionbalance: 2,
+      cleaneragreementaccepted: false, balance: 0, commissionbalance: 0,
       photourl: `detail-media/profile-photos/${cleanerId}/avatar.jpg`, cleanerselfieat: new Date().toISOString(),
     }, `id=eq.${cleanerId}`);
     const paymentId = `qa_kyc_${idTag}`;
     await restWrite('payments', 'POST', {
       id: paymentId, customerid: cleanerId, provider: 'PAYNOW', reference: `qa-kyc-ref-${idTag}`,
-      amount: 2, currency: 'USD', status: 'PAID', data: { type: 'wallet_topup', purpose: 'VERIFICATION', channel: 'ECOCASH' },
+      amount: 2, currency: 'USD', status: 'PENDING', data: { type: 'wallet_topup', purpose: 'VERIFICATION', channel: 'ECOCASH' },
     });
-    await restWrite('walletTransactions', 'POST', {
-      userid: cleanerId, paymentid: paymentId, type: 'CREDIT', amount: 2, balancetype: 'COMMISSION', status: 'COMPLETED',
-      description: 'Synthetic settled cleaner registration payment', idempotencyKey: `qa_kyc_credit_${idTag}`,
-    });
+    const settlement = await rpc('apply_paynow_status', { p_reference: `qa-kyc-ref-${idTag}`, p_status: 'Paid', p_amount: 2 });
+    if (settlement?.status !== 'PAID') throw new Error('Synthetic Paynow settlement did not credit the registration payment.');
 
     await page.goto(`${baseUrl}/admin/cleaners/${cleanerId}`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Synthetic Cleaner QA', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
@@ -76,10 +84,10 @@ async function runCleanerKycExceptionSmoke(page) {
     page.removeAllListeners('dialog');
     if (dialogs.join(',') !== 'prompt,confirm') throw new Error('Skip KYC did not require a reason and a confirmation.');
 
-    const profiles = await rest('users', new URLSearchParams({ select: 'verificationstatus,cleanerkycexceptionat,commissionbalance,cleanerverificationfeepaidat', id: `eq.${cleanerId}` }).toString());
+    const profiles = await rest('users', new URLSearchParams({ select: 'verificationstatus,cleanerkycexceptionat,balance,commissionbalance,cleanerverificationfeepaidat', id: `eq.${cleanerId}` }).toString());
     const feeRows = await rest('wallettransactions', new URLSearchParams({ select: 'id,type,amount,status,idempotencykey', userid: `eq.${cleanerId}`, idempotencykey: `eq.cleaner_kyc_fee_${cleanerId}` }).toString());
     const audits = await rest('adminauditevents', new URLSearchParams({ select: 'id,actorid,targetid,reason,createdat,data', action: 'eq.accept_cleaner_kyc_exception', targetid: `eq.${cleanerId}` }).toString());
-    if (profiles[0]?.verificationstatus !== 'NOT_STARTED' || !profiles[0]?.cleanerkycexceptionat || Number(profiles[0]?.commissionbalance) !== 1) {
+    if (profiles[0]?.verificationstatus !== 'NOT_STARTED' || !profiles[0]?.cleanerkycexceptionat || Number(profiles[0]?.balance) !== 1 || Number(profiles[0]?.commissionbalance) !== 1) {
       throw new Error('Synthetic dashboard action changed KYC status or failed to preserve the remaining commission credit.');
     }
     if (feeRows.length !== 1 || feeRows[0].type !== 'DEBIT' || Number(feeRows[0].amount) !== 1 || feeRows[0].status !== 'COMPLETED') {
