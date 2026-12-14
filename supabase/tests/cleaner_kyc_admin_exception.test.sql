@@ -25,7 +25,8 @@ values
  ('45140000-0000-4000-8000-000000000007','kyc-ex-failed@detail.invalid','Failed Identity','detail-media/profile-photos/45140000-0000-4000-8000-000000000007/avatar.jpg',now(),'CLEANER','REJECTED',2,false,false,true),
  ('45140000-0000-4000-8000-000000000008','kyc-ex-settled-entitlement@detail.invalid','Settled Fee Entitlement','detail-media/profile-photos/45140000-0000-4000-8000-000000000008/avatar.jpg',now(),'CLEANER','NOT_STARTED',1,false,false,true),
  ('45140000-0000-4000-8000-000000000009','kyc-ex-unpaid@detail.invalid','Unpaid Applicant','detail-media/profile-photos/45140000-0000-4000-8000-000000000009/avatar.jpg',now(),'CLEANER','NOT_STARTED',0,false,false,true)
-on conflict(id) do update set role=excluded.role,verificationStatus=excluded.verificationStatus,commissionBalance=excluded.commissionBalance,
+on conflict(id) do update set role=excluded.role,photoURL=excluded.photoURL,cleanerSelfieAt=excluded.cleanerSelfieAt,
+  verificationStatus=excluded.verificationStatus,commissionBalance=excluded.commissionBalance,
   cleanerOnboardingComplete=excluded.cleanerOnboardingComplete,cleanerAgreementAccepted=excluded.cleanerAgreementAccepted,hasAgreedToTerms=excluded.hasAgreedToTerms;
 insert into public.adminRoles(userId,elevated,permissions) values('45140000-0000-4000-8000-000000000001',true,array['users.manage']);
 insert into public.privateKyc(userId,provider,sessionId,status) values('45140000-0000-4000-8000-000000000002','didit','synthetic-session','Pending');
