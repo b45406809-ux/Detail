@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(23);
 
 insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 select ('90a00000-0000-4000-8000-00000000000'||i)::uuid,'authenticated','authenticated',
@@ -26,7 +26,14 @@ do $$ begin
   perform public.create_cleaner_credit_campaign('90a00000-0000-4000-8000-000000000001','90b00000-0000-4000-8000-000000000002',
     'Partial sponsor','new','before',0.75,7,1,'{}'::uuid[]);
 end $$;
-select is((public.cleaner_registration_credit('90a00000-0000-4000-8000-000000000003',true)->>'due')::numeric,1.25::numeric,'partial sponsorship calculates exact remainder');
+-- Distinct pre-existing balances ensure the grant adds rather than overwrites.
+update public.users set balance=10.25,commissionBalance=0.25,earningsBalance=6.00
+  where id='90a00000-0000-4000-8000-000000000003';
+select is((public.cleaner_registration_credit('90a00000-0000-4000-8000-000000000003',true)->>'due')::numeric,1.00::numeric,'partial sponsorship combines with existing commission credit');
+select is((select commissionBalance from public.users where id='90a00000-0000-4000-8000-000000000003'),1.00::numeric,'grant adds $0.75 to the existing $0.25 commission balance');
+select is((select balance from public.users where id='90a00000-0000-4000-8000-000000000003'),11.00::numeric,'aggregate wallet grows by $0.75 rather than being replaced');
+select is((select earningsBalance from public.users where id='90a00000-0000-4000-8000-000000000003'),6.00::numeric,'earned money is untouched');
+select is((select balance-commissionBalance-earningsBalance from public.users where id='90a00000-0000-4000-8000-000000000003'),4.00::numeric,'existing general spendable money is untouched');
 select is((public.cleaner_registration_credit('90a00000-0000-4000-8000-000000000004',true)->>'awarded')::numeric,0::numeric,'campaign cannot exceed grant cap');
 
 do $$ begin
