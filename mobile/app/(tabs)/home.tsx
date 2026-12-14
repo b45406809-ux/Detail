@@ -211,7 +211,7 @@ export default function HomeScreen() {
       const isRegistered = profile?.cleanerOnboardingComplete
         && profile?.hasAgreedToTerms
         && profile?.cleanerAgreementAccepted
-        && profile?.verificationStatus === 'VERIFIED';
+        && (profile?.verificationStatus === 'VERIFIED' || (!!profile?.cleanerKycExceptionAt && profile?.verificationStatus !== 'REJECTED'));
       if (!isRegistered) {
         if (needsCleanerVerificationTopUp(profile)) {
           appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [

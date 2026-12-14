@@ -48,6 +48,11 @@ const reply = (body: unknown, status = 200, origin: string | null = null) => new
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': origin ?? '*', 'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type', 'access-control-allow-methods': 'POST, OPTIONS', 'vary': 'Origin' },
 });
 function fail(status: number, message: string): never { throw new ApiError(status, message); }
+function cleanerIdentityAccess(profile: Json): boolean {
+  if (profile?.verificationstatus === 'VERIFIED') return true;
+  return profile?.cleanerkycexceptionat != null && profile?.verificationstatus !== 'REJECTED' &&
+    !profile?.issuspended && !profile?.isbanned && !profile?.accountdeletedat && !profile?.walletrestricted;
+}
 async function signedMediaUrl(value: unknown, expiresInSeconds = 3600): Promise<string | null> {
   if (typeof value !== 'string' || !value) return null;
   if (!value.startsWith('detail-media/')) return value;
@@ -435,8 +440,8 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const parts=path.split('/'),folder=parts[0];let allowed=false,expiresIn=3600;
       if(['profile-photos','verification','cleaner-portfolio'].includes(folder)){
         allowed=parts[1]===actor;
-        if(folder==='profile-photos'&&!allowed){const {data:profile}=await admin.from('users').select('verificationstatus,role').eq('id',parts[1]).maybeSingle();allowed=profile?.role==='CLEANER'&&profile?.verificationstatus==='VERIFIED';}
-        if(folder==='cleaner-portfolio'&&!allowed){const {data:profile}=await admin.from('users').select('verificationstatus,role').eq('id',parts[1]).maybeSingle();allowed=profile?.role==='CLEANER'&&profile?.verificationstatus==='VERIFIED';}
+        if(folder==='profile-photos'&&!allowed){const {data:profile}=await admin.from('users').select('verificationstatus,role,cleanerkycexceptionat,issuspended,isbanned,accountdeletedat,walletrestricted').eq('id',parts[1]).maybeSingle();allowed=!!profile&&cleanerIdentityAccess(profile)&&profile.role==='CLEANER';}
+        if(folder==='cleaner-portfolio'&&!allowed){const {data:profile}=await admin.from('users').select('verificationstatus,role,cleanerkycexceptionat,issuspended,isbanned,accountdeletedat,walletrestricted').eq('id',parts[1]).maybeSingle();allowed=!!profile&&cleanerIdentityAccess(profile)&&profile.role==='CLEANER';}
         if(folder==='profile-photos'&&!allowed&&/^[0-9a-f-]{36}$/i.test(parts[1]??'')){
           // Booking participants can see each other's profile photo (chat avatars).
           const {data:shared,error:sharedError}=await admin.from('jobs').select('id').or(`and(customerid.eq.${actor},cleanerid.eq.${parts[1]}),and(customerid.eq.${parts[1]},cleanerid.eq.${actor})`).limit(1);
@@ -573,7 +578,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         await admin.from('privatekyc').update({ status: decision.status, updatedat: now }).eq('userid', actor);
         if (outcome.state === 'VERIFIED') await admin.from('users').update({ verificationstatus: 'VERIFIED', verificationlevel: 2, updatedat: now }).eq('id', actor);
         else if (outcome.state === 'ACTION_REQUIRED') await admin.from('users').update({ verificationstatus: 'REJECTED', updatedat: now }).eq('id', actor);
-        else if (profile.verificationstatus !== 'VERIFIED') await admin.from('users').update({ verificationstatus: 'PENDING', updatedat: now }).eq('id', actor);
+        else if (!['VERIFIED','REJECTED'].includes(String(profile.verificationstatus))) await admin.from('users').update({ verificationstatus: 'PENDING', updatedat: now }).eq('id', actor);
         if (outcome.action==='RESUME') return { sessionUrl: outcome.sessionUrl, state: outcome.state, status: decision.status, reuseExisting: true };
         if (outcome.action==='WAIT') return { state: outcome.state, status: decision.status, recovery: outcome.state === 'EXPIRED' || outcome.state === 'ACTION_REQUIRED' ? 'Contact Detail support if you need help correcting or restarting your check.' : undefined };
       }
@@ -625,7 +630,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const state=diditVerificationState(decision.status);
       if(!state)fail(503,'Verification returned an unrecognized status. Contact Detail support for help.');
       const profile=await userRow(actor);
-      const status=state==='VERIFIED'?'VERIFIED':state==='ACTION_REQUIRED'?'REJECTED':profile.verificationstatus==='VERIFIED'?'VERIFIED':'PENDING';
+      const status=state==='VERIFIED'?'VERIFIED':state==='ACTION_REQUIRED'?'REJECTED':['VERIFIED','REJECTED'].includes(String(profile.verificationstatus))?profile.verificationstatus:'PENDING';
       const now = new Date().toISOString();
       const {error:userError}=await admin.from('users').update({verificationstatus:status,verificationlevel:status==='VERIFIED'?2:1,updatedat:now}).eq('id',actor);
       if(userError)throw userError;
@@ -651,7 +656,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     case 'submitCleanerApplication': {
       const actor = authed(); const profile = await userRow(actor);
       if (!hasCleanerSelfie(profile, actor)) fail(409, 'Take a front-camera selfie for your cleaner profile before applying. Customers will see this photo.');
-      if (profile.verificationstatus !== 'VERIFIED' || !user?.email_confirmed_at) fail(409, 'Verify your identity and email before applying.');
+      if (!cleanerIdentityAccess(profile) || !user?.email_confirmed_at) fail(409, 'Verify your identity and email before applying.');
       const inputName = text(input.fullName, 120), phone = text(input.phone, 40), address = text(input.address, 250), area = text(input.serviceArea, 120);
       if (!user?.phone_confirmed_at || !user?.phone || phone.replace(/\D/g, '') !== user.phone.replace(/\D/g, '')) fail(409, 'Verify this phone number before applying as a cleaner.');
       const categories = Array.isArray(input.serviceCategories) ? [...new Set(input.serviceCategories.filter((x: unknown) => x === 'HOUSE' || x === 'CAR'))] : [];
@@ -674,7 +679,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if (!['CUSTOMER','CLEANER'].includes(role)) fail(400, 'Invalid role.');
       if (profile.issuspended || profile.isbanned || profile.accountdeletedat) fail(403, 'This account cannot change marketplace roles. Contact support for help.');
       if (role === 'CLEANER' && (!user?.phone_confirmed_at || !user?.phone || String(profile.phone ?? '').replace(/\D/g, '') !== user.phone.replace(/\D/g, ''))) fail(409, 'Verify your phone number in cleaner registration before switching roles.');
-      if (role === 'CLEANER' && (profile.verificationstatus !== 'VERIFIED' || !profile.cleaneragreementaccepted || !profile.cleaneronboardingcomplete || profile.issuspended || profile.isbanned)) fail(409, 'Complete cleaner verification and onboarding first.');
+      if (role === 'CLEANER' && (!cleanerIdentityAccess(profile) || !profile.cleaneragreementaccepted || !profile.cleaneronboardingcomplete || profile.issuspended || profile.isbanned)) fail(409, 'Complete cleaner verification and onboarding first.');
       if (role === 'CLEANER' && !hasCleanerSelfie(profile, actor)) fail(409, 'Take a front-camera selfie for your cleaner profile first. Customers will see this photo.');
       if (role === 'CUSTOMER' && profile.role === 'CLEANER') {
         const { count, error } = await admin.from('jobs').select('id', { count: 'exact', head: true }).eq('cleanerid', actor).in('status', ['ASSIGNED','EN_ROUTE','IN_PROGRESS']);
@@ -700,7 +705,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'updateCleanerPresence': {
       const actor = authed(); const profile = await userRow(actor);
-      if (!['AVAILABLE','OFFLINE'].includes(input.status) || profile.role !== 'CLEANER' || profile.verificationstatus !== 'VERIFIED' || !profile.cleaneragreementaccepted || profile.issuspended || profile.isbanned) fail(403, 'Only an approved cleaner can change availability.');
+      if (!['AVAILABLE','OFFLINE'].includes(input.status) || profile.role !== 'CLEANER' || !cleanerIdentityAccess(profile) || !profile.cleaneragreementaccepted || profile.issuspended || profile.isbanned) fail(403, 'Only an approved cleaner can change availability.');
       if (!hasCleanerSelfie(profile, actor)) fail(409, 'Take a front-camera selfie for your cleaner profile before going online. Customers will see this photo.');
       if (input.status === 'AVAILABLE' && (!user?.phone_confirmed_at || !user?.phone || String(profile.phone ?? '').replace(/\D/g, '') !== user.phone.replace(/\D/g, ''))) fail(409, 'Verify your phone number in cleaner registration before going online.');
       if(input.status==='OFFLINE'){
@@ -723,12 +728,13 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     case 'updateCleanerLocation': {
       const actor = authed(); const profile = await userRow(actor); const lat = Number(input.lat), lng = Number(input.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat)>90 || Math.abs(lng)>180) fail(400,'Invalid coordinates.');
-      if (profile.role !== 'CLEANER' || profile.verificationstatus !== 'VERIFIED' || !profile.cleaneragreementaccepted || profile.status !== 'AVAILABLE' || profile.issuspended || profile.isbanned) fail(403,'Only an approved online cleaner can share availability location.');
+      if (profile.role !== 'CLEANER' || !cleanerIdentityAccess(profile) || !profile.cleaneragreementaccepted || profile.status !== 'AVAILABLE' || profile.issuspended || profile.isbanned) fail(403,'Only an approved online cleaner can share availability location.');
       if (!hasCleanerSelfie(profile, actor)) fail(409, 'Take a front-camera selfie for your cleaner profile before going online.');
       const point = `SRID=4326;POINT(${lng} ${lat})`;
       const updatedAt = new Date().toISOString();
       const { data: stillEligible, error } = await admin.from('users').update({ location: { lat, lng }, locationpoint: point, locationupdatedat: updatedAt, updatedat: updatedAt })
-        .eq('id', actor).eq('role', 'CLEANER').eq('status', 'AVAILABLE').eq('verificationstatus', 'VERIFIED')
+        .eq('id', actor).eq('role', 'CLEANER').eq('status', 'AVAILABLE')
+        .or('verificationstatus.eq.VERIFIED,and(cleanerkycexceptionat.not.is.null,verificationstatus.neq.REJECTED)')
         .eq('cleaneragreementaccepted', true).eq('issuspended', false).eq('isbanned', false).is('accountdeletedat', null)
         .select('id').maybeSingle();
       if (error) throw error;
@@ -739,7 +745,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     case 'prepareCleanerLocation': {
       const actor=authed(),profile=await userRow(actor),lat=Number(input.lat),lng=Number(input.lng);
       if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)fail(400,'Invalid coordinates.');
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||!profile.cleaneragreementaccepted||profile.issuspended||profile.isbanned||profile.accountdeletedat)fail(403,'Complete cleaner verification and onboarding before going online.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||!profile.cleaneragreementaccepted||profile.issuspended||profile.isbanned||profile.accountdeletedat)fail(403,'Complete cleaner verification and onboarding before going online.');
       if(!hasCleanerSelfie(profile,actor))fail(409,'Take a front-camera selfie for your cleaner profile before going online. Customers will see this photo.');
       const point=`SRID=4326;POINT(${lng} ${lat})`;
       const {error}=await admin.from('users').update({location:{lat,lng},locationpoint:point,locationupdatedat:new Date().toISOString(),updatedat:new Date().toISOString()}).eq('id',actor);
@@ -883,7 +889,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'saveSpecialtyServices': {
       const actor = authed(), profile = await userRow(actor);
-      if(profile.verificationstatus!=='VERIFIED'||!profile.cleaneronboardingcomplete) fail(403,'Complete cleaner registration first.');
+      if(!cleanerIdentityAccess(profile)||!profile.cleaneronboardingcomplete) fail(403,'Complete cleaner registration first.');
       await requireActiveMarketplaceAccount(actor);
       const options: Record<string,string[]> = {};
       for (const category of ['LAUNDRY','CARPET']) {
@@ -960,7 +966,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         if(siteError)throw siteError;const site=siteRows?.[0];if(!site||!site.enabled)fail(404,'That wash location is no longer available. Choose another location.');
         const {data:owner,error:ownerError}=await admin.from('users').select('id,photourl,cleanerselfieat,role,verificationstatus,cleaneragreementaccepted,cleaneronboardingcomplete,issuspended,isbanned,accountdeletedat,servicecategories').eq('id',site.cleaner_id).maybeSingle();
         if(ownerError)throw ownerError;
-        if(!owner||owner.role!=='CLEANER'||owner.verificationstatus!=='VERIFIED'||!owner.cleaneragreementaccepted||!owner.cleaneronboardingcomplete||owner.issuspended||owner.isbanned||owner.accountdeletedat||(owner.servicecategories??[]).indexOf('CAR')<0||!hasCleanerSelfie(owner,site.cleaner_id))fail(409,'That wash cannot accept bookings right now. Choose another location.');
+        if(!owner||owner.role!=='CLEANER'||!cleanerIdentityAccess(owner)||!owner.cleaneragreementaccepted||!owner.cleaneronboardingcomplete||owner.issuspended||owner.isbanned||owner.accountdeletedat||(owner.servicecategories??[]).indexOf('CAR')<0||!hasCleanerSelfie(owner,site.cleaner_id))fail(409,'That wash cannot accept bookings right now. Choose another location.');
         washSite={id:site.id,cleanerId:site.cleaner_id,name:site.name,address:site.address,lat:Number(site.lat),lng:Number(site.lng)};
         const arrivalMinutes=Math.round(Number(booking.customerArrivalMinutes));
         booking={...booking,customerArrivalMinutes:Number.isFinite(arrivalMinutes)&&arrivalMinutes>=5&&arrivalMinutes<=120?arrivalMinutes:30,serviceMode,washSiteId:site.id,washSiteCleanerId:site.cleaner_id,washSiteName:site.name,location:{lat:Number(site.lat),lng:Number(site.lng),address:site.address}};
@@ -981,7 +987,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         if(meError)throw meError;
         const sameSandbox=(target?.isreviewaccount===true)===(me?.isreviewaccount===true);
         const categories:string[]=target?.servicecategories??[];
-        if(!target||!sameSandbox||(target.id===actor&&me?.isreviewaccount!==true)||target.verificationstatus!=='VERIFIED'||!target.cleaneragreementaccepted||!target.cleaneronboardingcomplete||target.issuspended||target.isbanned||target.accountdeletedat||!hasCleanerSelfie(target,String(target.id)))
+        if(!target||!sameSandbox||(target.id===actor&&me?.isreviewaccount!==true)||!cleanerIdentityAccess(target)||!target.cleaneragreementaccepted||!target.cleaneronboardingcomplete||target.issuspended||target.isbanned||target.accountdeletedat||!hasCleanerSelfie(target,String(target.id)))
           fail(409,'This cleaner cannot take requests right now. Choose another cleaner or request any nearby cleaner.');
         if(!supportsSpecialty(target,booking)||(categories.length&&!categories.includes(String(booking.category))))fail(409,`${target.displayname||'This cleaner'} does not offer ${String(booking.category).toLowerCase()} cleaning. Choose another service or cleaner.`);
         directCleaner=target;
@@ -1151,7 +1157,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       // Car-wash visit: the customer chose when they will arrive; the cleaner accepts that time.
       if (job.data?.serviceMode==='VISIT_WASH' && Number.isInteger(Number(job.data?.customerArrivalMinutes))) eta=Number(job.data.customerArrivalMinutes);
       if (!Number.isInteger(eta) || eta < 1 || eta > 120) fail(400,'Choose an arrival estimate between 1 and 120 minutes.');
-      if (profile.role!=='CLEANER' || profile.verificationstatus!=='VERIFIED' || !profile.cleaneragreementaccepted || !profile.cleaneronboardingcomplete || profile.issuspended || profile.isbanned || profile.accountdeletedat || Number(profile.balance)<0) fail(403,'Complete cleaner verification and resolve any outstanding commission before bidding.');
+      if (profile.role!=='CLEANER' || !cleanerIdentityAccess(profile) || !profile.cleaneragreementaccepted || !profile.cleaneronboardingcomplete || profile.issuspended || profile.isbanned || profile.accountdeletedat || Number(profile.balance)<0) fail(403,'Complete cleaner verification and resolve any outstanding commission before bidding.');
       if ((await reviewAccountIds()).has(String(job.customerid)) !== (profile.isreviewaccount===true)) fail(404,'This booking is no longer available.');
       if (String(job.data?.isFavoriteRebook)==='true' && job.data?.preferredCleanerId && job.data.preferredCleanerId!==actor) fail(404,'This booking was sent to another cleaner.');
       if (!hasCleanerSelfie(profile, actor)) fail(409,'Take a front-camera selfie for your cleaner profile before bidding. Customers will see this photo.');
@@ -1521,7 +1527,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const search=text(input.search,80).replace(/[^a-zA-Z0-9 -]/g,' ').trim().replace(/\s+/g,' ');
       const category=['HOUSE','CAR'].includes(text(input.category,10).toUpperCase())?text(input.category,10).toUpperCase():'';
       const lat=Number(input.lat),lng=Number(input.lng),radius=Math.min(100,Math.max(1,Number(input.radiusKm)||25));const useNearby=Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180;
-      let query=admin.from('users').select('id,displayname,photourl,cleanerselfieat,servicearea,servicecategories,serviceradiuskm,ratingaverage,ratingcount,jobscompleted,verificationstatus,status,location,locationupdatedat').eq('role','CLEANER').eq('verificationstatus','VERIFIED').eq('cleaneragreementaccepted',true).eq('issuspended',false).eq('isbanned',false).limit(250);
+      let query=admin.from('users').select('id,displayname,photourl,cleanerselfieat,servicearea,servicecategories,serviceradiuskm,ratingaverage,ratingcount,jobscompleted,verificationstatus,cleanerkycexceptionat,status,location,locationupdatedat').eq('role','CLEANER').or('verificationstatus.eq.VERIFIED,and(cleanerkycexceptionat.not.is.null,verificationstatus.neq.REJECTED)').eq('cleaneragreementaccepted',true).eq('issuspended',false).eq('isbanned',false).is('accountdeletedat',null).eq('walletrestricted',false).limit(250);
       if(useNearby)query=query.eq('status','AVAILABLE').gt('locationupdatedat',new Date(Date.now()-5*60*1000).toISOString());
       if(search)query=query.or(`displayname.ilike.%${search}%,servicearea.ilike.%${search}%`);
       if(category)query=query.contains('servicecategories',[category]);
@@ -1539,14 +1545,14 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'getCleanerPortfolio': {
       const actor=authed(), cleanerId=text(input.cleanerId,80)||actor;
-      if(cleanerId!==actor){const {data:profile}=await admin.from('users').select('id,photourl,cleanerselfieat,role,verificationstatus,issuspended,isbanned').eq('id',cleanerId).maybeSingle();if(!profile||profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||profile.issuspended||profile.isbanned||!hasCleanerSelfie(profile,cleanerId))fail(404,'Cleaner profile is unavailable.');}
+      if(cleanerId!==actor){const {data:profile}=await admin.from('users').select('id,photourl,cleanerselfieat,role,verificationstatus,cleanerkycexceptionat,issuspended,isbanned,accountdeletedat,walletrestricted').eq('id',cleanerId).maybeSingle();if(!profile||profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||profile.issuspended||profile.isbanned||!hasCleanerSelfie(profile,cleanerId))fail(404,'Cleaner profile is unavailable.');}
       const {data,error}=await admin.from('cleanerportfolio').select('id,imagepath,caption,createdat').eq('cleanerid',cleanerId).order('createdat',{ascending:false}).limit(20);if(error)throw error;
       const photos=await Promise.all((data??[]).map(async (photo:Json)=>({ ...photo, url:await signedMediaUrl(`detail-media/${photo.imagepath}`) })));
       return {photos};
     }
     case 'getCleanerBookingPreview': {
       const actor=authed(),jobId=text(input.jobId,80),profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned)fail(403,'Only active, verified cleaners can review open bookings.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned)fail(403,'Only active, verified cleaners can review open bookings.');
       if(!hasCleanerSelfie(profile,actor))fail(409,'Take a front-camera selfie for your cleaner profile before reviewing bookings. Customers will see this photo.');
       const {data:openJob,error:openError}=await admin.from('openjobs').select('jobid,status').eq('jobid',jobId).eq('status','PENDING').maybeSingle();
       if(openError)throw openError;if(!openJob)fail(404,'This booking is no longer accepting quotes.');
@@ -1559,7 +1565,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'nearbyCleanerJobs': {
       const actor=authed(),profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned||profile.accountdeletedat)fail(403,'Only active, verified cleaners can review open bookings.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned||profile.accountdeletedat)fail(403,'Only active, verified cleaners can review open bookings.');
       if(!hasCleanerSelfie(profile,actor))fail(409,'Take a front-camera selfie for your cleaner profile before reviewing bookings. Customers will see this photo.');
       await enforceRateLimit(request,actor,'nearby_cleaner_jobs',30,300);
       const lat=input.lat,lng=input.lng;
@@ -1585,7 +1591,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'getCleanerBookingPreviews': {
       const actor=authed(),profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned)fail(403,'Only active, verified cleaners can review open bookings.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned)fail(403,'Only active, verified cleaners can review open bookings.');
       if(!hasCleanerSelfie(profile,actor))fail(409,'Take a front-camera selfie for your cleaner profile before reviewing bookings. Customers will see this photo.');
       const jobIds=Array.isArray(input.jobIds)?Array.from(new Set(input.jobIds.slice(0,30).map((id:unknown)=>text(id,80)).filter((id:string)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))):[];
       if(!jobIds.length)return {jobs:[]};
@@ -1601,7 +1607,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'addCleanerPortfolioPhoto': {
       const actor=authed(), path=text(input.imagePath,500);const profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||profile.issuspended||profile.isbanned)fail(403,'Only an active verified cleaner can publish portfolio photos.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||profile.issuspended||profile.isbanned)fail(403,'Only an active verified cleaner can publish portfolio photos.');
       if(!path.startsWith(`detail-media/cleaner-portfolio/${actor}/`))fail(400,'Upload the photo to your private portfolio folder first.');
       const {data:existing}=await admin.from('cleanerportfolio').select('id').eq('cleanerid',actor);if((existing?.length??0)>=12)fail(409,'Portfolio limit reached. Remove a photo before adding another.');
       const {data,error}=await admin.from('cleanerportfolio').insert({cleanerid:actor,imagepath:path.slice('detail-media/'.length),caption:text(input.caption,240)}).select('id').single();if(error)throw error;return {id:data.id};
@@ -1621,7 +1627,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'listMyCarWashBookings': {
       const actor = authed(), profile = await userRow(actor);
-      if (profile.role !== 'CLEANER' || profile.verificationstatus !== 'VERIFIED' || profile.issuspended || profile.isbanned || profile.accountdeletedat) fail(403, 'Only active verified cleaners can view car wash bookings.');
+      if (profile.role !== 'CLEANER' || !cleanerIdentityAccess(profile) || profile.issuspended || profile.isbanned || profile.accountdeletedat) fail(403, 'Only active approved cleaners can view car wash bookings.');
       const offset = Number(input.offset ?? 0);
       if (!Number.isSafeInteger(offset) || offset < 0) fail(400, 'Invalid booking page.');
       const { data, error } = await admin.from('jobs')
@@ -1635,7 +1641,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'getMyCarWashSite': {
       const actor=authed(),profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||profile.issuspended||profile.isbanned)fail(403,'Only verified cleaners can manage a wash location.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||profile.issuspended||profile.isbanned)fail(403,'Only verified cleaners can manage a wash location.');
       const {data:rows,error}=await admin.from('car_wash_sites').select('id').eq('cleaner_id',actor).maybeSingle();if(error)throw error;
       if(!rows)return {site:null};
       const {data,error:siteError}=await admin.rpc('get_car_wash_site',{p_id:rows.id});if(siteError)throw siteError;
@@ -1643,7 +1649,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'saveMyCarWashSite': {
       const actor=authed(),profile=await userRow(actor);
-      if(profile.role!=='CLEANER'||profile.verificationstatus!=='VERIFIED'||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned||!(profile.servicecategories??[]).includes('CAR'))fail(403,'Complete verified car cleaner registration before publishing a wash location.');
+      if(profile.role!=='CLEANER'||!cleanerIdentityAccess(profile)||!profile.cleaneragreementaccepted||!profile.cleaneronboardingcomplete||profile.issuspended||profile.isbanned||!(profile.servicecategories??[]).includes('CAR'))fail(403,'Complete verified car cleaner registration before publishing a wash location.');
       if(!hasCleanerSelfie(profile,actor))fail(409,'Take a front-camera selfie for your cleaner profile before publishing a wash location. Customers will see this photo.');
       await enforceRateLimit(request,actor,'save_car_wash_site',10,3600);
       const lat=Number(input.lat),lng=Number(input.lng),enabled=input.enabled!==false;
@@ -1898,14 +1904,15 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const role=await requireAdmin(actor,'users.manage');
       const userId=text(input.userId,80);
       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId))fail(400,'A valid user ID is required.');
-      const {data:profile,error:profileError}=await admin.from('users').select('id,email,displayname,photourl,phone,role,accounttype,organizationid,issuspended,isbanned,accountdeletedat,verificationstatus,verificationlevel,cleaneronboardingcomplete,cleaneragreementaccepted,cleanerselfieat,servicecategories,serviceradiuskm,experienceyears,servicearea,status,jobscompleted,ratingaverage,ratingcount,responsetimeaverage,balance,earningsbalance,commissionbalance,commissionowed,hasagreedtoterms,createdat,updatedat').eq('id',userId).maybeSingle();
+      const {data:profile,error:profileError}=await admin.from('users').select('id,email,displayname,photourl,phone,role,accounttype,organizationid,issuspended,isbanned,accountdeletedat,verificationstatus,verificationlevel,cleaneronboardingcomplete,cleaneragreementaccepted,cleanerselfieat,cleanerkycexceptionat,servicecategories,serviceradiuskm,experienceyears,servicearea,status,jobscompleted,ratingaverage,ratingcount,responsetimeaverage,balance,earningsbalance,commissionbalance,commissionowed,hasagreedtoterms,createdat,updatedat').eq('id',userId).maybeSingle();
       if(profileError)throw profileError;if(!profile)fail(404,'User account not found.');
-      const [jobResult,orgMemberResult,kycResult]=await Promise.all([
+      const [jobResult,orgMemberResult,kycResult,exceptionAuditResult]=await Promise.all([
         admin.from('jobs').select('id,customerid,cleanerid,customername,cleanername,category,servicetype,scheduleddatetime,scheduledtime,status,budget,price,paymentmethod,paymentstatus,paidat,rating,ratedat,isfavoriterebook,createdat,updatedat,description', {count:'exact'}).or(`customerid.eq.${userId},cleanerid.eq.${userId}`).order('createdat',{ascending:false}).limit(100),
         admin.from('organizationmembers').select('id,organizationid,role,status,createdat').eq('userid',userId).order('createdat',{ascending:false}).limit(50),
         admin.from('privatekyc').select('provider,sessionid,status,consentedat,updatedat').eq('userid',userId).maybeSingle(),
+        admin.from('adminauditevents').select('actorid,reason,createdat,data').eq('action','accept_cleaner_kyc_exception').eq('targetid',userId).order('createdat',{ascending:false}).limit(1).maybeSingle(),
       ]);
-      if(jobResult.error)throw jobResult.error;if(orgMemberResult.error)throw orgMemberResult.error;if(kycResult.error)throw kycResult.error;
+      if(jobResult.error)throw jobResult.error;if(orgMemberResult.error)throw orgMemberResult.error;if(kycResult.error)throw kycResult.error;if(exceptionAuditResult.error)throw exceptionAuditResult.error;
       const jobs=jobResult.data??[],jobIds=jobs.map((job:Json)=>job.id).filter((id:unknown):id is string=>typeof id==='string');
       const isElevated=role.elevated===true,permissions=new Set<string>(Array.isArray(role.permissions)?role.permissions:[]);
       const canReadFinance=isElevated||permissions.has('finance.read'),canReadSupport=isElevated||permissions.has('support.manage'),canReadBookingEvents=isElevated||permissions.has('bookings.manage');
@@ -1983,7 +1990,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(kycResult.data?.consentedat)timeline.push({id:'didit-start',type:'KYC',at:kycResult.data.consentedat,label:'Didit verification started',detail:kycResult.data.status});
       timeline.sort((a,b)=>Date.parse(b.at||'')-Date.parse(a.at||''));
       return {
-        profile:{id:profile.id,email:profile.email,displayName:profile.displayname,photoURL:profile.photourl,phone:profile.phone,currentRole:profile.role,marketplaceRoles,accountType:profile.accounttype,organizationId:profile.organizationid,organization:organizationResult.data??null,organizationMemberships:orgMemberResult.data??[],isSuspended:profile.issuspended,isBanned:profile.isbanned,deletedAt:profile.accountdeletedat,verificationStatus:profile.verificationstatus,verificationLevel:profile.verificationlevel,cleanerOnboardingComplete:profile.cleaneronboardingcomplete,cleanerAgreementAccepted:profile.cleaneragreementaccepted,cleanerSelfieAt:profile.cleanerselfieat,serviceCategories:profile.servicecategories,serviceRadiusKm:profile.serviceradiuskm,experienceYears:profile.experienceyears,serviceArea:profile.servicearea,availability:profile.status,jobsCompleted:profile.jobscompleted,ratingAverage:profile.ratingaverage,ratingCount:profile.ratingcount,responseTimeAverage:profile.responsetimeaverage,termsAccepted:profile.hasagreedtoterms,createdAt:profile.createdat,updatedAt:profile.updatedat},
+        profile:{id:profile.id,email:profile.email,displayName:profile.displayname,photoURL:profile.photourl,phone:profile.phone,currentRole:profile.role,marketplaceRoles,accountType:profile.accounttype,organizationId:profile.organizationid,organization:organizationResult.data??null,organizationMemberships:orgMemberResult.data??[],isSuspended:profile.issuspended,isBanned:profile.isbanned,deletedAt:profile.accountdeletedat,verificationStatus:profile.verificationstatus,verificationLevel:profile.verificationlevel,cleanerOnboardingComplete:profile.cleaneronboardingcomplete,cleanerAgreementAccepted:profile.cleaneragreementaccepted,cleanerSelfieAt:profile.cleanerselfieat,cleanerKycExceptionAt:profile.cleanerkycexceptionat,serviceCategories:profile.servicecategories,serviceRadiusKm:profile.serviceradiuskm,experienceYears:profile.experienceyears,serviceArea:profile.servicearea,availability:profile.status,jobsCompleted:profile.jobscompleted,ratingAverage:profile.ratingaverage,ratingCount:profile.ratingcount,responseTimeAverage:profile.responsetimeaverage,termsAccepted:profile.hasagreedtoterms,createdAt:profile.createdat,updatedAt:profile.updatedat},
         summary:{customerBookings:customerJobCount.count??0,cleanerBookings:cleanerJobCount.count??0,completedAsCustomer:customerCompletedCount.count??0,completedAsCleaner:cleanerCompletedCount.count??0,bookingsReturned:jobs.length,totalBookings:jobResult.count??0,bids:bidMap.size,reviews:reviewsResult.count??0,reviewsReturned:(reviewsResult.data??[]).length},
         bookings:jobs.map((job:Json)=>({...job,side:job.customerid===userId?'CUSTOMER':'CLEANER',otherParty:counterpartyMap.get(job.customerid===userId?job.cleanerid:job.customerid)??'—'})),
         bids:[...bidMap.values()].sort((a,b)=>Date.parse(b.createdat)-Date.parse(a.createdat)),
@@ -1991,6 +1998,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         notifications:notificationResult.data??[],
         jobEvents:eventsResult.data??[],
         didit,
+        cleanerKycExceptionAudit:exceptionAuditResult.data??null,
         finance:canReadFinance?{balances:{wallet:profile.balance,earnings:profile.earningsbalance,commissionCredit:profile.commissionbalance,commissionDue:profile.commissionowed},payments:paymentRows,walletTransactions:walletRows,commissions:commissionRows}:null,
         support:canReadSupport?{cases:supportResult.data??[],messages:chatMessages,messagesNextCursor:(chatMessages.length)===100?{createdAt:chatMessages.at(-1)?.createdat,id:chatMessages.at(-1)?.id}:null}:null,
         permissions:{finance:canReadFinance,financeWrite:isElevated||permissions.has('finance.write'),support:canReadSupport,bookingEvents:canReadBookingEvents},
@@ -2158,13 +2166,13 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
     }
     case 'adminMutation': {
       const actor=authed(); const action=text(input.action,80); const key=requireKey(input.idempotencyKey); const reason=text(input.reason,500); const targetId=text(input.targetId,120);
-      const supportedActions=new Set(['update_kill_switch','deactivate_cleaner','suspend_cleaner','change_account_state','review_didit_kyc','resolve_case','assign_support_case','reschedule_booking','reassign_booking','assign_cleaner','cancel_booking','request_refund','record_refund_update','full_refund','partial_refund']);
+      const supportedActions=new Set(['update_kill_switch','deactivate_cleaner','suspend_cleaner','change_account_state','review_didit_kyc','accept_cleaner_kyc_exception','revoke_cleaner_kyc_exception','resolve_case','assign_support_case','reschedule_booking','reassign_booking','assign_cleaner','cancel_booking','request_refund','record_refund_update','full_refund','partial_refund']);
       if(!supportedActions.has(action))fail(400,`Admin action "${action}" is not supported.`);
-      const {data:alreadyApplied}=await admin.from('adminauditevents').select('id,action,targetid').eq('id',key).maybeSingle();
-      if(alreadyApplied){if(alreadyApplied.action!==action||alreadyApplied.targetid!==(targetId||null))fail(409,'This idempotency key was already used for a different admin action.');return {ok:true,auditId:key};}
       const permission = action.includes('refund') ? 'finance.write' : action==='review_didit_kyc'||action.includes('cleaner') || action.includes('account') ? 'users.manage' : action.includes('booking') || action.includes('reschedule') || action.includes('assign') ? 'bookings.manage' : action.includes('support') || action.includes('case') ? 'support.manage' : undefined;
       await requireAdmin(actor,permission,action==='update_kill_switch');
       await requireRecentAdminAuth(actor);
+      const {data:alreadyApplied}=await admin.from('adminauditevents').select('id,action,targetid').eq('id',key).maybeSingle();
+      if(alreadyApplied){if(alreadyApplied.action!==action||alreadyApplied.targetid!==(targetId||null))fail(409,'This idempotency key was already used for a different admin action.');return {ok:true,auditId:key};}
       if(reason.length<4)fail(400,'A meaningful reason is required.');
       if(!targetId && action!=='update_kill_switch')fail(400,'Select a specific record before applying this action.');
       const now=new Date().toISOString();
@@ -2211,6 +2219,16 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         const verificationStatus=decision==='Approved'?'VERIFIED':'REJECTED';
         const {error:updateKycError}=await admin.from('privatekyc').update({status:decision,updatedat:now}).eq('userid',targetId);if(updateKycError)fail(503,'Didit accepted the decision, but Detail could not sync its KYC record. Retry to sync the provider decision.');
         const {error:updateUserError}=await admin.from('users').update({verificationstatus:verificationStatus,verificationlevel:verificationStatus==='VERIFIED'?2:1,updatedat:now}).eq('id',targetId);if(updateUserError)fail(503,'Didit accepted the decision, but Detail could not sync the account verification. Retry to sync the provider decision.');
+      } else if(action==='accept_cleaner_kyc_exception') {
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId))fail(400,'Select a valid individual cleaner account.');
+        const {data:result,error}=await admin.rpc('admin_accept_cleaner_kyc_exception',{p_actor_id:actor,p_cleaner_id:targetId,p_reason:reason,p_idempotency_key:key});
+        if(error){const message=String(error.message??'');if(/settled.*registration payment|verification fee|identity check|hold|failed identity|already identity verified|already has an active/i.test(message))fail(409,message);throw error;}
+        return {ok:true,auditId:key,...result};
+      } else if(action==='revoke_cleaner_kyc_exception') {
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId))fail(400,'Select a valid individual cleaner account.');
+        const {data:result,error}=await admin.rpc('admin_revoke_cleaner_kyc_exception',{p_actor_id:actor,p_cleaner_id:targetId,p_reason:reason,p_idempotency_key:key});
+        if(error){const message=String(error.message??'');if(/no active onboarding exception|genuine identity verification/i.test(message))fail(409,message);throw error;}
+        return {ok:true,auditId:key,...result};
       } else if(action==='resolve_case' || action==='assign_support_case') {
         const {data:record,error}=await admin.from('supportcases').select('data,jobid,status').eq('id',targetId).maybeSingle();if(error)throw error;if(!record)fail(404,'Support case not found.');
         if(action==='assign_support_case'&&['RESOLVED','CLOSED'].includes(record.status))fail(409,'A closed support case cannot be assigned.');

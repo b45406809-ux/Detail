@@ -74,6 +74,24 @@ export function UserDetail({userId,onBack}:{userId:string;onBack:()=>void}){
     catch(e:any){setActionError(e.message||'Didit review failed.')}
     finally{setActionBusy(false)}
   };
+  const acceptCleanerKycException=async()=>{
+    const reason=window.prompt('Reason to accept this cleaner’s onboarding without completed ID verification');
+    if(!reason||reason.trim().length<4){setActionError('Enter a reason of at least four characters.');return}
+    if(!window.confirm(`Accept ${detail.profile.displayName||detail.profile.email} for cleaner onboarding with ID verification optional? The $1 verification fee must still be settled. This does not mark the cleaner identity verified.`))return;
+    setActionBusy(true);setActionError('');
+    try{await mutateAdmin('accept_cleaner_kyc_exception',{targetId:userId,reason:reason.trim(),idempotencyKey:crypto.randomUUID()});await load()}
+    catch(e:any){setActionError(e.message||'The cleaner exception could not be recorded.');}
+    finally{setActionBusy(false)}
+  };
+  const revokeCleanerKycException=async()=>{
+    const reason=window.prompt('Reason to revoke this cleaner onboarding exception');
+    if(!reason||reason.trim().length<4){setActionError('Enter a reason of at least four characters.');return}
+    if(!window.confirm(`Revoke the optional ID verification exception for ${detail.profile.displayName||detail.profile.email}? This does not change or refund the settled verification fee.`))return;
+    setActionBusy(true);setActionError('');
+    try{await mutateAdmin('revoke_cleaner_kyc_exception',{targetId:userId,reason:reason.trim(),idempotencyKey:crypto.randomUUID()});await load()}
+    catch(e:any){setActionError(e.message||'The cleaner exception could not be revoked.');}
+    finally{setActionBusy(false)}
+  };
   const setAccountState=async()=>{
     const suspended=!(detail.profile.isSuspended||detail.profile.isBanned);
     const reason=window.prompt(suspended?'Reason to suspend this account':'Reason to reactivate this account');
@@ -113,6 +131,8 @@ export function UserDetail({userId,onBack}:{userId:string;onBack:()=>void}){
     </>}
     {activeTab==='Didit KYC'&&<>
       <article className="panel kyc-summary-card"><div><div className="eyebrow">Identity verification · fetched live from Didit</div><h2>{kycDecision?.status||detail.didit?.record?.status||detail.didit?.user?.status||'No verification session'}</h2><p>{selectedDiditSession?`Session ${selectedDiditSession}`:detail.didit?.user?.full_name||'A Didit session has not been recorded for this account.'}</p><small>{detail.didit?.record?.consentedAt?`Consent recorded ${dateTime(detail.didit.record.consentedAt)}`:''}</small></div><BadgeCheck size={25}/></article>
+      {profile.cleanerKycExceptionAt&&<article className="panel"><strong>Accepted by admin · ID verification optional</strong><p>Identity verification is not recorded as passed. {profile.verificationStatus==='VERIFIED'?'Didit later verified this identity.':'This account has an onboarding exception.'}</p><small>{dateTime(profile.cleanerKycExceptionAt)} · Admin {detail.cleanerKycExceptionAudit?.actorid||'—'} · Payment {detail.cleanerKycExceptionAudit?.data?.paymentReference||'—'}</small><p>{detail.cleanerKycExceptionAudit?.reason||'No reason is available in the audit record.'}</p>{profile.verificationStatus!=='VERIFIED'&&<button className="row-action" disabled={actionBusy} onClick={()=>void revokeCleanerKycException()}>Revoke exception</button>}</article>}
+      {profile.currentRole==='CLEANER'&&profile.verificationStatus!=='VERIFIED'&&!profile.cleanerKycExceptionAt&&<section className="panel"><div className="user-detail-section-title"><h2>Cleaner onboarding exception</h2></div><p className="muted">This applies only to this cleaner and requires a settled verification fee. Existing account, fraud, eligibility and payout checks still apply. This action does not approve a Didit result.</p><button className="row-action" disabled={actionBusy||!!profile.deletedAt||profile.isSuspended||profile.isBanned} onClick={()=>void acceptCleanerKycException()}>Skip KYC</button></section>}
       {detail.didit?.error&&<div className="inline-error"><ShieldAlert size={16}/>{detail.didit.error}</div>}
       {[detail.didit?.sessionsError,detail.didit?.userError,detail.didit?.networkError,detail.didit?.decisionError].filter(Boolean).map((message:string,index:number)=><div className="inline-error" key={`didit-error-${index}`}><ShieldAlert size={16}/>{message}</div>)}
       <div className="kyc-report-grid"><DiditValue name="Didit user profile" value={detail.didit?.user}/><DiditValue name="Fraud network memberships and shared signals" value={detail.didit?.networks}/></div>

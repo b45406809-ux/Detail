@@ -109,6 +109,8 @@ export interface UserProfile {
   earningsBalance?: number;
   commissionBalance?: number;
   cleanerVerificationFeePaidAt?: string | null;
+  /** Audited onboarding exception; separate from a Didit verification result. */
+  cleanerKycExceptionAt?: string | null;
   status: 'AVAILABLE' | 'BUSY' | 'OFFLINE';
   hasAgreedToTerms?: boolean;
   commissionOwed?: number;
@@ -137,7 +139,7 @@ export interface UserProfile {
   address?: string;
   serviceArea?: string;
   proofOfResidenceUrl?: string;
-  verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  verificationStatus?: 'NOT_STARTED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 }
 
 export interface Job {
