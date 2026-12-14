@@ -32,14 +32,20 @@ async function signIn(page, email, password) {
   } catch {
     const message = await page.locator('main').innerText().catch(() => 'No dashboard content rendered.');
     const redacted = message.replace(/\S+@\S+/g, '[email]').replace(/\b\d{6,}\b/g, '[redacted number]').slice(0, 500);
-    throw new Error(`Admin sign-in did not reach Overview. Visible page: ${redacted}`);
+    throw new Error(`Admin sign-in did not reach Overview. Visible page: ${redacted}. API failures: ${apiFailures.join(' | ') || 'none captured'}`);
   }
 }
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const runtimeErrors = [];
+const apiFailures = [];
 page.on('pageerror', error => runtimeErrors.push(error.message));
+page.on('response', async response => {
+  if (!response.url().includes('/functions/v1/marketplace-api') || response.status() < 400) return;
+  const body = (await response.text().catch(() => '')).replace(/\S+@\S+/g, '[email]').replace(/\b\d{6,}\b/g, '[redacted number]').slice(0, 300);
+  apiFailures.push(`HTTP ${response.status()} ${body}`);
+});
 
 try {
   await signIn(page, elevatedEmail, elevatedPassword);
