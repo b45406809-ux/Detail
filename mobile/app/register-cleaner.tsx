@@ -39,6 +39,7 @@ import { auth, sendEmailVerification, supabase } from '../services/supabase';
 import { callFunction } from '../services/functions';
 import { ServiceCategory } from '../types';
 import { uploadProfilePhoto } from '../services/storage';
+import { CLEANER_SOP_VERSION, getCleanerServiceSop, type CleanerService } from '../utils/cleanerSop';
 
 const CATEGORY_OPTIONS: { id: ServiceCategory; label: string; icon: any }[] = [
   { id: 'HOUSE', label: 'House Cleaning', icon: HomeIcon },
@@ -54,6 +55,7 @@ export default function RegisterCleanerScreen() {
   const [address, setAddress] = useState('');
   const [serviceArea, setServiceArea] = useState('');
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  const [sopAcknowledged, setSopAcknowledged] = useState<Record<string, boolean>>({});
   const [radius, setRadius] = useState(String(DEFAULT_SERVICE_RADIUS_KM));
   const [experience, setExperience] = useState('');
   const [organizationCode, setOrganizationCode] = useState('');
@@ -174,10 +176,12 @@ export default function RegisterCleanerScreen() {
   const refreshIdentityCheck = async () => {
     setIsCheckingIdentity(true);
     try {
-      const result = await callFunction<undefined, { status: string }>('refreshCleanerIdentityVerification');
+      const result = await callFunction<undefined, { status: string; state?: string; recovery?: string }>('refreshCleanerIdentityVerification');
       if (result.status === 'VERIFIED') appAlert('Identity verified', 'Your identity check is complete.');
-      else if (result.status === 'REJECTED') appAlert('Verification needs attention', 'You cannot accept jobs until your identity is verified. Check your details and contact Detail support if you believe this is a mistake. You can retry without paying the one-time fee again. The fee is non-refundable where permitted by law, except when the verification service was not provided.');
-      else appAlert('Verification pending', 'Your check is still being reviewed.');
+      else if (result.state === 'ACTION_REQUIRED') appAlert('Verification needs attention', 'You cannot accept jobs until your identity is verified. Check your details and contact Detail support if you believe this is a mistake.');
+      else if (result.state === 'EXPIRED' || result.state === 'UNAVAILABLE') appAlert('Verification needs help', result.recovery || 'Contact Detail support to recover your existing verification.');
+      else if (result.state === 'NOT_STARTED' || result.state === 'IN_PROGRESS') appAlert('Continue verification', 'Your verification is not submitted yet. Tap Continue verification to reopen your existing session.');
+      else appAlert('Under review', 'Your check has been submitted and is being reviewed.');
     } catch (error) {
       appAlert('Could not check status', (error as { message?: string })?.message || 'Please try again.');
     } finally {
@@ -199,11 +203,16 @@ export default function RegisterCleanerScreen() {
   const launchIdentityCheck = async () => {
     setIsCheckingIdentity(true);
     try {
-      const session = await callFunction<{ consent: true; feeConsent: true; feeAmount: number }, { sessionUrl: string }>(
+      const session = await callFunction<{ consent: true; feeConsent: true; feeAmount: number }, { sessionUrl?: string; state?: string; recovery?: string }>(
         'startCleanerIdentityVerification', { consent: true, feeConsent: true, feeAmount: 1 }
       );
-      await WebBrowser.openBrowserAsync(session.sessionUrl);
-      await refreshIdentityCheck();
+      if (session.sessionUrl) {
+        await WebBrowser.openBrowserAsync(session.sessionUrl);
+        await refreshIdentityCheck();
+      } else if (session.state === 'UNDER_REVIEW') appAlert('Under review', 'Your check has been submitted and is being reviewed.');
+      else if (session.state === 'VERIFIED') { await refreshProfile(); appAlert('Identity verified', 'Your identity check is complete.'); }
+      else if (session.state === 'ACTION_REQUIRED') appAlert('Verification needs attention', session.recovery || 'Contact Detail support for help correcting your check.');
+      else appAlert('Verification needs help', session.recovery || 'Contact Detail support to recover your existing verification.');
     } catch (error) {
       appAlert('Identity check unavailable', (error as { message?: string })?.message || 'Please try again later.');
     } finally {
@@ -246,6 +255,7 @@ export default function RegisterCleanerScreen() {
       await callFunction('submitCleanerApplication', {
         fullName: fullName.trim(), phone: normalizedPhone, address: address.trim(),
         serviceArea: serviceArea.trim(), serviceCategories: categories,
+        sopAcknowledgements: categories.map(service => ({ service, version: CLEANER_SOP_VERSION, acknowledged: sopAcknowledged[service] === true })),
         serviceRadiusKm, experienceYears: Number(experience) || 0,
       });
       router.push({ pathname: '/cleaner-agreement', params: organizationCode.trim() ? { organizationCode: organizationCode.trim() } : {} });
@@ -373,6 +383,22 @@ export default function RegisterCleanerScreen() {
               );
             })}
           </View>
+          <View className="rounded-2xl border border-ink/10 bg-surface p-4 mb-6">
+            <Text className="font-display font-black text-ink">Service standards · separate from the agreement</Text>
+            {categories.length === 0 ? <Text className="mt-2 font-sans text-xs text-ink/60">Choose House Cleaning or Car Cleaning to review its standards.</Text> : categories.map(service => {
+              const guide = getCleanerServiceSop(service as CleanerService);
+              return <View key={service} className="mt-3 rounded-xl bg-slate-50 p-3">
+                <Text className="font-sans-bold text-sm text-ink">{guide.title}</Text>
+                <Text className="mt-1 font-sans text-xs leading-5 text-ink/70">{guide.summary}</Text>
+                <Text className="mt-1 font-sans text-xs leading-5 text-ink/70">{guide.limits}</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/cleaner-resources', params: { service } })} className="mt-2 self-start"><Text className="font-sans-bold text-xs text-accent">Open full guide</Text></TouchableOpacity>
+                <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: sopAcknowledged[service] === true }} onPress={() => setSopAcknowledged(current => ({ ...current, [service]: !current[service] }))} className="mt-2 flex-row items-center gap-2">
+                  <View className={`h-5 w-5 rounded border ${sopAcknowledged[service] ? 'border-accent bg-accent' : 'border-ink/40'}`}><Text className="text-center text-xs text-white">{sopAcknowledged[service] ? '✓' : ''}</Text></View>
+                  <Text className="flex-1 font-sans text-xs text-ink">I have read and understood this service guide v{CLEANER_SOP_VERSION}.</Text>
+                </TouchableOpacity>
+              </View>;
+            })}
+          </View>
           <View className="flex-row gap-3 mb-6">
             <View className="flex-1">
               <LabeledInput label="Service Radius (km)" value={radius} onChangeText={setRadius} keyboardType="number-pad" />
@@ -406,12 +432,12 @@ export default function RegisterCleanerScreen() {
             </View>
             {!isIdentityVerified && (
               <TouchableOpacity
-                onPress={verificationStatus === 'PENDING' ? refreshIdentityCheck : startIdentityCheck}
+                onPress={verificationStatus === 'PENDING' ? launchIdentityCheck : startIdentityCheck}
                 disabled={isCheckingIdentity}
                 className="bg-accent px-3 py-2 rounded-xl"
               >
                 {isCheckingIdentity ? <ActivityIndicator color="#fff" size="small" /> : (
-                  <Text className="text-white text-xs font-display font-black">{verificationStatus === 'PENDING' ? 'Check' : 'Start'}</Text>
+                  <Text className="text-white text-xs font-display font-black">{verificationStatus === 'PENDING' ? 'Continue' : 'Start'}</Text>
                 )}
               </TouchableOpacity>
             )}

@@ -283,6 +283,12 @@ export default function ProfileScreen() {
         ...(profile?.role === 'CLEANER'
           ? [
               {
+                icon: FileText,
+                label: 'Cleaner Resources',
+                sub: 'House and car service operating guides',
+                onPress: () => router.push('/cleaner-resources'),
+              },
+              {
                 icon: Star,
                 label: 'My Reviews',
                 sub: 'Ratings from customers',

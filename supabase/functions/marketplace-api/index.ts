@@ -16,7 +16,8 @@ import { isPaymentGateClosed } from '../_shared/payment_gate.ts';
 import { cleanerLocationIsFresh } from '../_shared/cleaner_location.ts';
 import { toCleanerBookingSummary } from '../_shared/cleaner_booking_summary.ts';
 import { voiceCallLimitSeconds } from '../_shared/twilio_voice.ts';
-import { diditVerificationState, isDiditVerificationPending } from '../_shared/didit.ts';
+import { diditVerificationState } from '../_shared/didit.ts';
+import { existingVerificationResult } from '../_shared/cleaner_verification_resume.ts';
 
 const url = Deno.env.get('SUPABASE_URL') ?? '';
 const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -561,17 +562,24 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const profile = await userRow(actor);
       if (profile.verificationstatus === 'VERIFIED') fail(409, 'Your identity is already verified.');
       const { data: existing } = await admin.from('privatekyc').select('*').eq('userid', actor).maybeSingle();
+      if (existing?.sessionid) {
+        let decisionResponse: Response;
+        try { decisionResponse = await fetch(`https://verification.didit.me/v3/session/${encodeURIComponent(existing.sessionid)}/decision/`, { headers: { 'x-api-key': apiKey } }); }
+        catch { return { state: 'UNAVAILABLE', status: 'UNAVAILABLE', recovery: 'Contact Detail support to resume your existing verification.' }; }
+        const decision = await decisionResponse.json().catch(() => null);
+        const outcome=existingVerificationResult({actor,owner:actor,sessionId:existing.sessionid,sessionUrl:existing.sessionurl,providerSessionId:decision?.session_id,vendorData:decision?.vendor_data,status:decision?.status,providerOk:decisionResponse.ok});
+        if (outcome.action==='SUPPORT') return { state: 'UNAVAILABLE', status: 'UNAVAILABLE', recovery: 'We could not safely confirm this verification session. Contact Detail support.' };
+        const now = new Date().toISOString();
+        await admin.from('privatekyc').update({ status: decision.status, updatedat: now }).eq('userid', actor);
+        if (outcome.state === 'VERIFIED') await admin.from('users').update({ verificationstatus: 'VERIFIED', verificationlevel: 2, updatedat: now }).eq('id', actor);
+        else if (outcome.state === 'ACTION_REQUIRED') await admin.from('users').update({ verificationstatus: 'REJECTED', updatedat: now }).eq('id', actor);
+        else if (profile.verificationstatus !== 'VERIFIED') await admin.from('users').update({ verificationstatus: 'PENDING', updatedat: now }).eq('id', actor);
+        if (outcome.action==='RESUME') return { sessionUrl: outcome.sessionUrl, state: outcome.state, status: decision.status, reuseExisting: true };
+        if (outcome.action==='WAIT') return { state: outcome.state, status: decision.status, recovery: outcome.state === 'EXPIRED' || outcome.state === 'ACTION_REQUIRED' ? 'Contact Detail support if you need help correcting or restarting your check.' : undefined };
+      }
       const verificationFeeBalance = Number(profile.commissionbalance ?? 0);
       if (!profile.cleanerverificationfeepaidat && verificationFeeBalance < 2.00) {
         fail(402, 'Add $2.00 to your Detail wallet: $1.00 pays the one-time identity check and $1.00 remains as your minimum cleaner commission deposit.');
-      }
-      if (existing?.sessionid && existing?.sessionurl && isDiditVerificationPending(existing.status)) {
-        const { error: feeError } = await admin.rpc('charge_cleaner_verification_fee', { p_user_id: actor });
-        if (feeError) {
-          const message = String(feeError.message ?? 'Could not charge the verification fee.');
-          fail(message.includes('Add $2.00') ? 402 : 409, message);
-        }
-        return { sessionUrl: existing.sessionurl, status: String(existing.status) };
       }
       const { data: feeReceipt, error: feeError } = await admin.rpc('charge_cleaner_verification_fee', { p_user_id: actor });
       if (feeError) {
@@ -613,17 +621,17 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       try { response=await fetch(`https://verification.didit.me/v3/session/${encodeURIComponent(kyc.sessionid)}/decision/`,{headers:{'x-api-key':key}}); }
       catch { fail(503,'Could not check verification yet.'); }
       const decision=await response.json().catch(()=>null);
-      if(!response.ok||!decision||decision.session_id!==kyc.sessionid||typeof decision.status!=='string')fail(503,'Could not check verification yet.');
+      if(!response.ok||!decision||decision.session_id!==kyc.sessionid||(decision.vendor_data!=null&&decision.vendor_data!==actor)||typeof decision.status!=='string')fail(503,'Could not safely check your existing verification. Contact Detail support if this continues.');
       const state=diditVerificationState(decision.status);
-      if(!state)fail(503,'Verification returned an unrecognized status. Try again later.');
+      if(!state)fail(503,'Verification returned an unrecognized status. Contact Detail support for help.');
       const profile=await userRow(actor);
-      const status=state==='VERIFIED'?'VERIFIED':state==='REJECTED'?'REJECTED':profile.verificationstatus==='VERIFIED'?'VERIFIED':'PENDING';
+      const status=state==='VERIFIED'?'VERIFIED':state==='ACTION_REQUIRED'?'REJECTED':profile.verificationstatus==='VERIFIED'?'VERIFIED':'PENDING';
       const now = new Date().toISOString();
       const {error:userError}=await admin.from('users').update({verificationstatus:status,verificationlevel:status==='VERIFIED'?2:1,updatedat:now}).eq('id',actor);
       if(userError)throw userError;
       const {error:kycError}=await admin.from('privatekyc').update({status:decision.status,updatedat:now}).eq('userid',actor);
       if(kycError)throw kycError;
-      return { status };
+      return { status, state, recovery: state === 'EXPIRED' || state === 'ACTION_REQUIRED' ? 'Contact Detail support if you need help correcting or restarting your check.' : undefined };
     }
     case 'acceptCleanerAgreement': {
       const actor = authed();
@@ -647,9 +655,17 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const inputName = text(input.fullName, 120), phone = text(input.phone, 40), address = text(input.address, 250), area = text(input.serviceArea, 120);
       if (!user?.phone_confirmed_at || !user?.phone || phone.replace(/\D/g, '') !== user.phone.replace(/\D/g, '')) fail(409, 'Verify this phone number before applying as a cleaner.');
       const categories = Array.isArray(input.serviceCategories) ? [...new Set(input.serviceCategories.filter((x: unknown) => x === 'HOUSE' || x === 'CAR'))] : [];
+      const acknowledgements = Array.isArray(input.sopAcknowledgements) ? input.sopAcknowledgements : [];
+      const expectedSops = categories.map((service: string) => acknowledgements.some((ack: any) => ack?.service === service && ack?.version === '1.0' && ack?.acknowledged === true));
+      if (Object.hasOwn(input, 'sopAcknowledgements') && profile.role !== 'CLEANER' && !profile.cleaneronboardingcomplete && (!categories.length || expectedSops.some((accepted: boolean) => !accepted))) fail(409, 'Review and acknowledge the selected service guide before submitting cleaner registration.');
       const radius = Number(input.serviceRadiusKm ?? 15), experience = Number(input.experienceYears ?? 0);
       if (!validProfileName(inputName) || phone.length < 7 || address.length < 5 || (area.length > 0 && area.length < 2) || !categories.length || !Number.isFinite(radius) || !Number.isFinite(experience) || radius < 1 || radius > 100 || experience < 0 || experience > 60) fail(400, 'Complete all cleaner application fields with valid values.');
-      const { error } = await admin.from('users').update({ displayname: inputName, phone, address, servicearea: area, servicecategories: categories, serviceradiuskm: radius, experienceyears: experience, cleaneronboardingcomplete: true, updatedat: new Date().toISOString() }).eq('id', actor);
+      const metadata = profile.metadata && typeof profile.metadata === 'object' ? profile.metadata : {};
+      const cleanerSopAcknowledgements = { ...(metadata.cleanerSopAcknowledgements ?? {}) };
+      for (const ack of acknowledgements) if (ack?.acknowledged === true && categories.includes(ack.service) && ack.version === '1.0') cleanerSopAcknowledgements[ack.service] = { version: '1.0', acknowledgedAt: new Date().toISOString() };
+      const profilePatch: Record<string, unknown> = { displayname: inputName, phone, address, servicearea: area, servicecategories: categories, serviceradiuskm: radius, experienceyears: experience, cleaneronboardingcomplete: true, updatedat: new Date().toISOString() };
+      if (Object.hasOwn(input, 'sopAcknowledgements')) profilePatch.metadata = { ...metadata, cleanerSopAcknowledgements };
+      const { error } = await admin.from('users').update(profilePatch).eq('id', actor);
       if (error) throw error;
       return { ok: true };
     }
@@ -2306,14 +2322,16 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const {data:profile,error}=await admin.from('users').select('lastactiveat').eq('id',actor).maybeSingle();if(error)throw error;
       if(!profile) return {recorded:false};
       const last=Date.parse(profile.lastactiveat??'');
-      if(!Number.isFinite(last)||Date.now()-last>30*60*1000){const {error:updateError}=await admin.from('users').update({lastactiveat:new Date().toISOString()}).eq('id',actor);if(updateError)throw updateError;return {recorded:true};}
+      if(!Number.isFinite(last)||Date.now()-last>30*60*1000){const now=new Date().toISOString();const {error:updateError}=await admin.from('users').update({lastactiveat:now,lastseenat:now}).eq('id',actor);if(updateError)throw updateError;return {recorded:true};}
       return {recorded:false};
     }
     case 'adminPreviewOmnichannelCampaign': {
       const actor=authed();await requireAdmin(actor,'marketing.read');
       const audience=text(input.audience,30).toUpperCase()||'ALL_USERS';
-      const {data,error}=await admin.rpc('preview_registered_campaign',{p_audience:audience});if(error)throw error;
-      return {counts:data??{},audience,asOf:new Date().toISOString()};
+      const filters=input.filters&&typeof input.filters==='object'?input.filters:{};
+      const channels=Array.isArray(input.channels)?[...new Set(input.channels.map((v:unknown)=>text(v,20).toUpperCase()).filter((v:string)=>['EMAIL','PUSH','IN_APP','SMS','WHATSAPP'].includes(v)))]:['EMAIL','PUSH','IN_APP','SMS','WHATSAPP'];
+      const {data,error}=await admin.rpc('preview_marketing_campaign_audience',{p_filters:{...filters,audience},p_channels:channels});if(error)throw error;
+      return {...(data??{}),audience,asOf:new Date().toISOString()};
     }
     case 'adminSendOmnichannelCampaign': {
       const actor=authed();await requireAdmin(actor,'marketing.send');
@@ -2323,6 +2341,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(!subject||!message||!channels.length)fail(400,'Enter a title, message and at least one campaign channel.');
       const audience=text(input.audience,30).toUpperCase()||'ALL_USERS';
       if(!['ALL_USERS','CUSTOMERS','CLEANERS','INACTIVE_7'].includes(audience))fail(400,'Choose a supported campaign audience.');
+      const filters=input.filters&&typeof input.filters==='object'?input.filters:{};
       const {data:settings,error:settingsError}=await admin.from('configuration').select('value').eq('key','campaignControls').maybeSingle();if(settingsError)throw settingsError;
       const controls=settings?.value??{};const pauseKeys:Record<string,string>={EMAIL:'emailPaused',PUSH:'pushPaused',IN_APP:'inAppPaused',SMS:'smsPaused',WHATSAPP:'whatsappPaused'};
       const paused=channels.find((channel:string)=>controls[pauseKeys[channel]]===true);if(paused)fail(423,`${paused} campaigns are paused by an administrator.`);
@@ -2330,14 +2349,14 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       if(channels.includes('SMS')&&(!(secret('SMSPOP_API_KEY','SMSPOP_API_TOKEN'))||!text(Deno.env.get('SMSPOP_SENDER_ID'),13)))fail(503,'SMSPoP campaign delivery is not configured.');
       if(channels.includes('WHATSAPP')&&(!secret('WHATSAPP_ACCESS_TOKEN','META_WHATSAPP_ACCESS_TOKEN')||!secret('WHATSAPP_PHONE_NUMBER_ID','META_WHATSAPP_PHONE_NUMBER_ID')||!secret('WHATSAPP_TEMPLATE_NAME','META_WHATSAPP_TEMPLATE_NAME')))fail(503,'WhatsApp requires an access token, phone number ID and approved template name.');
       const {data:existing,error:existingError}=await admin.from('marketingcampaigns').select('createdby,subject,message,status,recipientcount,data').eq('id',id).maybeSingle();if(existingError)throw existingError;
-      if(existing){if(existing.createdby!==actor||existing.subject!==subject||existing.message!==message||JSON.stringify(existing.data?.channels??[])!==JSON.stringify(channels)||existing.data?.audience!==audience)fail(409,'This campaign key is already in use with different content.');if(['QUEUED','SENDING','SENT','PARTIAL','UNCERTAIN','NO_RECIPIENTS'].includes(existing.status))return {queuedCount:Number(existing.recipientcount??0),alreadyQueued:true,status:existing.status};fail(409,'This campaign attempt has an uncertain result and needs operator review.');}
-      const {error:insertError}=await admin.from('marketingcampaigns').insert({id,subject,message,status:'QUEUED',recipientcount:0,createdby:actor,data:{channels,audience}});if(insertError?.code==='23505')fail(409,'This campaign was already submitted. Refresh history before retrying.');if(insertError)throw insertError;
-      const {data:counts,error:queueError}=await admin.rpc('enqueue_registered_marketing_campaign',{p_campaign_id:id,p_channels:channels,p_audience:audience});
-      if(queueError){await admin.from('marketingcampaigns').update({status:'FAILED',data:{channels,audience,failure:'enqueue'}}).eq('id',id);throw queueError;}
+      if(existing){if(existing.createdby!==actor||existing.subject!==subject||existing.message!==message||JSON.stringify(existing.data?.channels??[])!==JSON.stringify(channels)||existing.data?.audience!==audience||JSON.stringify(existing.data?.filters??{})!==JSON.stringify(filters))fail(409,'This campaign key is already in use with different content.');if(['QUEUED','SENDING','SENT','PARTIAL','UNCERTAIN','NO_RECIPIENTS'].includes(existing.status))return {queuedCount:Number(existing.recipientcount??0),alreadyQueued:true,status:existing.status};fail(409,'This campaign attempt has an uncertain result and needs operator review.');}
+      const {error:insertError}=await admin.from('marketingcampaigns').insert({id,subject,message,status:'QUEUED',recipientcount:0,createdby:actor,data:{channels,audience,filters}});if(insertError?.code==='23505')fail(409,'This campaign was already submitted. Refresh history before retrying.');if(insertError)throw insertError;
+      const {data:counts,error:queueError}=await admin.rpc('enqueue_filtered_marketing_campaign',{p_campaign_id:id,p_channels:channels,p_filters:{...filters,audience}});
+      if(queueError){await admin.from('marketingcampaigns').update({status:'FAILED',data:{channels,audience,filters,failure:'enqueue'}}).eq('id',id);throw queueError;}
       const queuedCount=Object.values(counts??{}).reduce((sum:number,value:unknown)=>sum+Number(value??0),0);
       const status=queuedCount?'QUEUED':'NO_RECIPIENTS';
-      const {error:updateError}=await admin.from('marketingcampaigns').update({status,recipientcount:queuedCount,data:{channels,audience,channelCounts:counts??{}}}).eq('id',id);if(updateError)throw updateError;
-      await admin.from('adminauditevents').upsert({id:`campaign_${id}`,action:'marketing_campaign_queued',actorid:actor,targetid:id,reason:`Campaign queued: ${subject}`,data:{channels,audience,recipientCount:queuedCount,channelCounts:counts??{}},immutable:true});
+      const {error:updateError}=await admin.from('marketingcampaigns').update({status,recipientcount:queuedCount,data:{channels,audience,filters,channelCounts:counts??{}}}).eq('id',id);if(updateError)throw updateError;
+      await admin.from('adminauditevents').upsert({id:`campaign_${id}`,action:'marketing_campaign_queued',actorid:actor,targetid:id,reason:`Campaign queued: ${subject}`,data:{channels,audience,filters,recipientCount:queuedCount,channelCounts:counts??{}},immutable:true});
       return {queuedCount,channelCounts:counts??{},status};
     }
     case 'adminCampaignHistory': {

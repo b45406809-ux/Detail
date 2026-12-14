@@ -68,6 +68,7 @@ import { MapPlaceholder } from '../../components/MapPlaceholder';
 import { haversineDistanceKm } from '../../services/matching';
 import { Mapbox, IS_MAPBOX_AVAILABLE, getDrivingRoute } from '../../services/mapbox';
 import { recordMapboxUsage } from '../../services/usageMetrics';
+import { getCleanerTierScopeOrFallback } from '../../utils/cleanerSop';
 
 const STATUS_LABELS: Record<string, string> = {
   ACCEPTED: 'Job Confirmed',
@@ -526,6 +527,15 @@ export default function TrackingScreen() {
     return (
       <SafeAreaView className="flex-1 bg-surface items-center justify-center px-6">
         <BookingProgress job={job} visitWash={isVisitWash} />
+
+        {isCleaner && !isTransport && ['ASSIGNED','EN_ROUTE','IN_PROGRESS'].includes(String(job.status)) && (() => {
+          const scope = getCleanerTierScopeOrFallback(job.serviceType);
+          return <View className="rounded-2xl border border-accent/15 bg-accent/[0.04] p-4 mb-4">
+            <Text className="font-display font-black text-ink">Booked scope · {scope.title}</Text>
+            <Text className="mt-2 font-sans text-xs leading-5 text-ink/75"><Text className="font-sans-bold">Included: </Text>{scope.included}</Text>
+            <Text className="mt-1 font-sans text-xs leading-5 text-ink/75"><Text className="font-sans-bold">Not included: </Text>{scope.excluded}</Text>
+          </View>;
+        })()}
         <View className="w-24 h-24 bg-emerald-50 rounded-4xl items-center justify-center mb-6">
           <CheckCircle size={48} color="#0FB77A" />
         </View>
@@ -833,6 +843,10 @@ export default function TrackingScreen() {
                 {job.completionPhotos?.length ?? 0}/6
               </Text>
             </View>
+            {!isTransport && <View className="mb-3 rounded-xl bg-white/70 p-3">
+              <Text className="font-sans-bold text-xs text-ink">Final check · {getCleanerTierScopeOrFallback(job.serviceType).title}</Text>
+              {getCleanerTierScopeOrFallback(job.serviceType).checklist.map((item, index) => <Text key={index} className="mt-1 font-sans text-[11px] leading-4 text-ink/70">• {item}</Text>)}
+            </View>}
             <Text className="font-sans text-xs text-ink/50 font-medium mb-3">
               Take photos of the clean space/car before marking the job complete.
             </Text>
