@@ -48,7 +48,11 @@ async function runCleanerKycExceptionSmoke(page) {
     if (!createResponse.ok) throw new Error(`Synthetic cleaner account creation failed (HTTP ${createResponse.status}).`);
     cleanerId = (await createResponse.json()).id;
     if (!cleanerId) throw new Error('Synthetic cleaner account did not return an ID.');
-    await restWrite('users', 'PATCH', { role: 'CLEANER', verificationstatus: 'NOT_STARTED', cleaneronboardingcomplete: false, cleaneragreementaccepted: false, commissionbalance: 2 }, `id=eq.${cleanerId}`);
+    await restWrite('users', 'PATCH', {
+      role: 'CLEANER', verificationstatus: 'NOT_STARTED', cleaneronboardingcomplete: false,
+      cleaneragreementaccepted: false, commissionbalance: 2,
+      photourl: `detail-media/profile-photos/${cleanerId}/avatar.jpg`, cleanerselfieat: new Date().toISOString(),
+    }, `id=eq.${cleanerId}`);
     const paymentId = `qa_kyc_${idTag}`;
     await restWrite('payments', 'POST', {
       id: paymentId, customerid: cleanerId, provider: 'PAYNOW', reference: `qa-kyc-ref-${idTag}`,
