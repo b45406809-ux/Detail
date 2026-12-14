@@ -10,10 +10,10 @@ values
 select set_config('request.jwt.claim.role','service_role',true);
 insert into public.users(id,email,displayName,role,isSuspended,lastSeenAt,photoURL,cleanerSelfieAt)
 values
- ('e510a2e6-d050-41ce-82c1-a181c29ce001','customer@example.invalid','Campaign Customer','CUSTOMER',false,now()-interval '60 days',null,null),
+ ('e510a2e6-d050-41ce-82c1-a181c29ce001','customer@example.invalid','Campaign Customer','CUSTOMER',false,now()-interval '60 days','',null),
  ('e510a2e6-d050-41ce-82c1-a181c29ce002','cleaner@example.invalid','Campaign Cleaner','CLEANER',false,now(),'detail-media/profile-photos/e510a2e6-d050-41ce-82c1-a181c29ce002/avatar.jpg',now()),
- ('e510a2e6-d050-41ce-82c1-a181c29ce003','unknown@example.invalid','Campaign Unknown','CUSTOMER',false,null,null,null),
- ('e510a2e6-d050-41ce-82c1-a181c29ce004','suspended@example.invalid','Campaign Suspended','CUSTOMER',true,now()-interval '90 days',null,null)
+ ('e510a2e6-d050-41ce-82c1-a181c29ce003','unknown@example.invalid','Campaign Unknown','CUSTOMER',false,null,'',null),
+ ('e510a2e6-d050-41ce-82c1-a181c29ce004','suspended@example.invalid','Campaign Suspended','CUSTOMER',true,now()-interval '90 days','',null)
 on conflict(id) do update set email=excluded.email,displayName=excluded.displayName,role=excluded.role,isSuspended=excluded.isSuspended,lastSeenAt=excluded.lastSeenAt,photoURL=excluded.photoURL,cleanerSelfieAt=excluded.cleanerSelfieAt;
 select set_config('request.jwt.claim.role','',true);
 insert into public.userMarketingPreferences(userId,emailEnabled,inAppEnabled,pushEnabled)
