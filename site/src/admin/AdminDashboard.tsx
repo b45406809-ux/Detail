@@ -18,7 +18,7 @@ const routes: Array<[AdminRoute, string, LucideIcon]> = [
   ['customers', 'Customers', Users], ['cleaners', 'Cleaners', Sparkles],
   ['payments', 'Payments / Refunds', CreditCard], ['products', 'Products', Package],
   ['analytics', 'Analytics', BarChart3], ['support', 'Support Cases', Headphones],
-  ['waitlist', 'Waitlist & Email', Mail],
+  ['waitlist', 'Waitlist', Mail], ['campaigns', 'Campaigns', Mail],
   ['blog', 'Blog & GEO', BookOpen],
   ['admins', 'Admins & Security', ShieldCheck],
   ['provider-billing', 'API Billing', CreditCard], ['settings', 'Settings', SettingsIcon],
@@ -27,7 +27,7 @@ const routePermissions: Partial<Record<AdminRoute, string>> = {
   bookings: 'bookings.manage',
   customers: 'users.manage', cleaners: 'users.manage',
   payments: 'finance.read', products: 'finance.read', analytics: 'finance.read',
-  support: 'support.manage', waitlist: 'marketing.read', blog: 'marketing.read',
+  support: 'support.manage', waitlist: 'marketing.read', campaigns: 'marketing.read', blog: 'marketing.read',
   admins: 'admins.manage', settings: '__elevated__', 'provider-billing': '__elevated__',
 };
 
@@ -81,10 +81,10 @@ export function AdminDashboard() {
   if (!claims) return <main className="admin-denied"><p>Verifying administrator role…</p></main>;
   return <main className="admin-root">
     <aside className={menu ? 'open' : ''}>
-      <div className="brand">DETAIL.<small>ADMIN COMMAND CENTER</small></div>
-      <nav>{visibleRoutes.map(([id, label, Icon]) => <button key={id} className={route === id ? 'active' : ''} onClick={() => go(id)}><Icon size={17}/>{label}</button>)}</nav>
+      <a className="brand" href="/admin/overview" onClick={event => { event.preventDefault(); go('overview'); }} aria-label="Detail admin command centre, Overview"><span className="brand-mark" aria-hidden="true">D</span><span>Detail.<small>ADMIN COMMAND CENTRE</small></span></a>
+      <nav aria-label="Admin sections">{visibleRoutes.map(([id, label, Icon]) => <button type="button" key={id} className={route === id ? 'active' : ''} aria-current={route === id ? 'page' : undefined} onClick={() => go(id)}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}</nav>
       <footer><span>Verified admin · {claims.elevated ? 'Elevated' : 'Standard'}</span><button onClick={() => void signOut()}><LogOut size={14}/> Sign out</button></footer>
     </aside>
-    <div className="admin-content"><button className="menu-button" onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'provider-billing' ? <ProviderBilling/> : route === 'settings' ? <Settings/> : route === 'waitlist' ? <Waitlist/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
+    <div className="admin-content"><button type="button" className="menu-button" aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'provider-billing' ? <ProviderBilling/> : route === 'settings' ? <Settings/> : route === 'waitlist' || route === 'campaigns' ? <Waitlist initialTab={route === 'campaigns' ? 'campaigns' : 'waitlist'}/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
   </main>;
 }
