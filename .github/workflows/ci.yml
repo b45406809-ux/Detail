@@ -134,7 +134,7 @@ jobs:
           deno-version: v2.x
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.75.0
       - name: Start local Supabase and apply migrations
         run: |
           supabase start
