@@ -10,6 +10,7 @@ insert into auth.users(id,aud,role,email,encrypted_password,email_confirmed_at,r
   ('11111111-0000-4000-8000-000000000005','authenticated','authenticated','org-customer@detail.invalid','',now(),'{}','{}',now(),now())
 on conflict(id) do nothing;
 
+select set_config('request.jwt.claim.role','service_role',true);
 insert into public.users(id,email,displayName,role,accountType,photoURL,cleanerSelfieAt,verificationStatus,cleanerAgreementAccepted,cleanerOnboardingComplete,status) values
   ('11111111-0000-4000-8000-000000000001','org-owner@detail.invalid','Owner Co','CUSTOMER','ORGANIZATION','',null,'NOT_STARTED',false,false,'OFFLINE'),
   ('11111111-0000-4000-8000-000000000002','org-cleaner-a@detail.invalid','Tendai','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000002/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
@@ -17,6 +18,7 @@ insert into public.users(id,email,displayName,role,accountType,photoURL,cleanerS
   ('11111111-0000-4000-8000-000000000004','org-cleaner-c@detail.invalid','Other','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000004/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
   ('11111111-0000-4000-8000-000000000005','org-customer@detail.invalid','Customer','CUSTOMER','INDIVIDUAL','',null,'NOT_STARTED',false,false,'OFFLINE')
 on conflict(id) do nothing;
+select set_config('request.jwt.claim.role','',true);
 
 insert into public.organizations(id,ownerId,name,city,country) values
   ('22222222-0000-4000-8000-000000000001','11111111-0000-4000-8000-000000000001','Sparkle Co','Harare','Zimbabwe'),
