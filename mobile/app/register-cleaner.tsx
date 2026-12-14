@@ -1,4 +1,4 @@
-import { needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
+import { cleanerVerificationPresentation, needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
 import { appAlert } from '@/components/AppDialog';
 import { goBackSafely } from '@/utils/navigation';
 // Cleaner registration — collects the identity/verification info required by
@@ -145,8 +145,7 @@ export default function RegisterCleanerScreen() {
   const verificationStatus = profile?.verificationStatus ?? 'NOT_STARTED';
   const isIdentityVerified = verificationStatus === 'VERIFIED';
   const exceptionActive = !!profile?.cleanerKycExceptionAt && verificationStatus !== 'REJECTED';
-  const verificationSubmitted = identityCheckState === 'UNDER_REVIEW';
-  const verificationNeedsHelp = identityCheckState === 'ACTION_REQUIRED' || identityCheckState === 'EXPIRED' || identityCheckState === 'UNAVAILABLE';
+  const verificationPresentation = cleanerVerificationPresentation(profile, identityCheckState);
 
   const captureCleanerSelfie = async () => {
     try {
@@ -446,20 +445,20 @@ export default function RegisterCleanerScreen() {
             </View>
             <View className="flex-1">
               <Text className="text-sm font-display font-black text-ink">
-                {isIdentityVerified ? 'Identity verified' : exceptionActive && !verificationSubmitted && !identityCheckState ? 'Accepted by admin · ID verification optional' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Verification needs attention' : verificationSubmitted ? 'Under review' : identityCheckState === 'IN_PROGRESS' ? 'Verification in progress' : identityCheckState === 'CHECKING' ? 'Checking verification' : 'Identity verification'}
+                {verificationPresentation.title}
               </Text>
               <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
-                {isIdentityVerified ? 'Identity verified by Didit.' : exceptionActive && !verificationSubmitted && !identityCheckState ? 'Your cleaner onboarding exception is active. You may complete the existing paid identity check at any time; no second fee is charged.' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'You cannot accept jobs until the identity hold is resolved. Contact support to correct details or appeal.' : verificationSubmitted ? 'Your submitted identity check is being reviewed. You can refresh its status. The onboarding exception remains separate from this Didit status.' : identityCheckState === 'IN_PROGRESS' || identityCheckState === 'NOT_STARTED' ? 'Your check is not submitted yet. Continue the existing verification session to finish.' : identityCheckState === 'CHECKING' ? 'Checking the status of your existing identity check.' : 'Cleaner registration requires $2.00: $1.00 for the identity check and $1.00 remaining as minimum commission credit, covering up to $10 of bookings.'}
+                {verificationPresentation.detail}
               </Text>
             </View>
-            {!isIdentityVerified && (
+            {verificationPresentation.button && (
               <TouchableOpacity
-                onPress={verificationSubmitted ? refreshIdentityCheck : verificationNeedsHelp || verificationStatus === 'REJECTED' ? () => router.push('/help') : verificationStatus === 'PENDING' ? launchIdentityCheck : startIdentityCheck}
+                onPress={verificationPresentation.action === 'none' ? undefined : verificationPresentation.action === 'check_status' ? refreshIdentityCheck : verificationPresentation.action === 'contact_support' ? () => router.push('/help') : verificationPresentation.action === 'start' ? startIdentityCheck : launchIdentityCheck}
                 disabled={isCheckingIdentity}
                 className="bg-accent px-3 py-2 rounded-xl"
               >
                 {isCheckingIdentity ? <ActivityIndicator color="#fff" size="small" /> : (
-                  <Text className="text-white text-xs font-display font-black">{exceptionActive&&!verificationSubmitted?'Finish (optional)':verificationSubmitted ? 'Check status' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Contact support' : verificationStatus === 'PENDING' ? 'Continue verification' : 'Start'}</Text>
+                  <Text className="text-white text-xs font-display font-black">{verificationPresentation.button}</Text>
                 )}
               </TouchableOpacity>
             )}
