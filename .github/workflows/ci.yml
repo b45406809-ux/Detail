@@ -182,7 +182,14 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://localhost:4173/admin >/dev/null
-          node site/scripts/local_dashboard_qa.mjs
+          if ! node site/scripts/local_dashboard_qa.mjs; then
+            echo 'Local marketplace API log (credentials and tokens redacted):'
+            sed -E \
+              -e 's/(Bearer )[A-Za-z0-9._-]+/\1[redacted]/g' \
+              -e 's/(access_token|refresh_token|SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY|password)[=: ][^[:space:]]+/\1=[redacted]/Ig' \
+              "$RUNNER_TEMP/detail-marketplace-api.log" | tail -80
+            exit 1
+          fi
       - name: Clean up local QA fixture pool
         if: always()
         env:
