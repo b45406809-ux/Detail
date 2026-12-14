@@ -52,7 +52,21 @@ async function deliverCampaign(row:Record<string,any>){
     const payload=row.payload??{};let receiptId:string|null=null;
     const preferenceField:Record<string,string>={EMAIL:'emailenabled',PUSH:'pushenabled',IN_APP:'inappenabled',SMS:'smsenabled',WHATSAPP:'whatsappenabled'};
     const field=preferenceField[row.channel];
-    if(!field||!row.userid){await admin.rpc('finish_marketing_campaign_delivery',{p_id:row.id,p_success:false,p_error:'Campaign recipient is unavailable.',p_receipt_id:null,p_skipped:false});return;}
+    const waitlistRecipient=payload.recipientSource==='WAITLIST';
+    if(!field||(!row.userid&&!waitlistRecipient)||(waitlistRecipient&&row.channel!=='EMAIL')){await admin.rpc('finish_marketing_campaign_delivery',{p_id:row.id,p_success:false,p_error:'Campaign recipient is unavailable.',p_receipt_id:null,p_skipped:false});return;}
+    if(waitlistRecipient){
+      const {data:waitlist,error}=await admin.rpc('beta_waitlist_email_opted_in',{p_email:String(row.destination)});
+      if(error)throw new Error('Could not recheck the waitlist email permission.');
+      if(waitlist!==true){await admin.rpc('finish_marketing_campaign_delivery',{p_id:row.id,p_success:false,p_error:null,p_receipt_id:null,p_skipped:true});return;}
+    }
+    if(waitlistRecipient&&row.channel==='EMAIL'){
+      const apiKey=Deno.env.get('RESEND_API_KEY')||Deno.env.get('EXPO_RESEND_API_KEY')||'';if(!apiKey)throw new Error('Resend is not configured.');
+      const subject=String(payload.subject??''),message=String(payload.message??'');
+      const unsubscribe=`${url.replace(/\/$/,'')}/functions/v1/marketing-unsubscribe?token=${encodeURIComponent(row.unsubscribetoken)}`;
+      const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:`Bearer ${apiKey}`,'content-type':'application/json'},body:JSON.stringify({from:'Detail <hello@detailapp.co.zw>',to:[row.destination],subject,html:`<p>${escapeHtml(message).replace(/\r?\n/g,'<br>')}</p><hr><p><a href="${unsubscribe}">Unsubscribe from Detail marketing emails</a></p>`})});
+      const result=await response.json().catch(()=>null);if(!response.ok)throw new Error(`Resend rejected this email (HTTP ${response.status}).`);receiptId=String(result?.id??'');
+      await admin.rpc('finish_marketing_campaign_delivery',{p_id:row.id,p_success:true,p_error:null,p_receipt_id:receiptId,p_skipped:false});return;
+    }
     const [{data:preferences,error:preferenceError},{data:profile,error:profileError}]=await Promise.all([
       admin.from('usermarketingpreferences').select('*').eq('userid',row.userid).maybeSingle(),
       admin.from('users').select('email,phone,isbanned,issuspended,accountdeletedat').eq('id',row.userid).maybeSingle(),
