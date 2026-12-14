@@ -73,6 +73,11 @@ export interface CarChecklist {
   selections?: Record<string, string[]>;
   choices?: Record<string, string>;
   vehicleType?: string; // Sedan, SUV, Truck, Van, Other
+  vehicleSize?: string;
+  seats?: string;
+  interiorCondition?: string;
+  exteriorCondition?: string;
+  scopeGroups?: { label: string; items: string[] }[];
   registrationNumber?: string; // e.g. ABC-1234 — shown to the cleaner so they wash the correct car
   cleaningTypes: string[]; // Exterior, Interior, Full Service, Other
   condition?: CarCondition;

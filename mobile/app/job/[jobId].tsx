@@ -237,6 +237,9 @@ export default function CleanerJobDetailScreen() {
               <DetailRow icon={DollarSign} title="Customer Budget" value={budgetLabel} />
               <DetailRow icon={Clock} title="Estimated Duration" value={formatDuration(job.estimatedDuration)} />
               <DetailRow icon={Sparkles} title={job.category === 'HOUSE' ? 'Property condition' : job.category === 'CAR' ? 'Vehicle condition' : 'Condition'} value={conditionLabel} highlight />
+              {job.category === 'CAR' && checklist?.exteriorCondition ? <DetailRow icon={Car} title="Exterior condition" value={checklist.exteriorCondition} /> : null}
+              {job.category === 'CAR' && checklist?.vehicleSize ? <DetailRow icon={Car} title="Vehicle size" value={checklist.vehicleSize} /> : null}
+              {job.category === 'CAR' && checklist?.seats ? <DetailRow icon={Car} title="Seats" value={checklist.seats} /> : null}
               {!!job.suppliesRequired && <DetailRow icon={Sparkles} title="Cleaner supplies" value={job.suppliesFee ? `Customer offers $${Number(job.suppliesFee).toFixed(2)} for supplies` : 'Cleaner should bring supplies'} />}
               {isVisitWash && <DetailRow icon={Home} title="Selected car wash" value={job.washSiteName || 'Customer selected car wash'} />}
               {job.category === 'HOUSE' && (
@@ -282,7 +285,7 @@ export default function CleanerJobDetailScreen() {
               </TouchableOpacity>
             )}
 
-            {checklistTags.length > 0 && (
+            {job.category === 'CAR' && Array.isArray(checklist?.scopeGroups) ? <View className="gap-3 mt-4 pt-4 border-t border-ink/5">{checklist.scopeGroups.map((group:any) => <View key={group.label} className="rounded-2xl bg-accent/5 p-3"><Text className="mb-2 text-xs font-display font-black uppercase tracking-wide text-ink">{group.label}</Text><Text className="text-xs leading-5 text-ink/75">{group.items.join(' · ')}</Text></View>)}</View> : checklistTags.length > 0 && (
               <View className="flex-row flex-wrap gap-2 mt-4 pt-4 border-t border-ink/5">
                 {checklistTags.map((tag) => (
                   <View key={tag} className="bg-accent/10 px-3 py-1.5 rounded-full">
@@ -514,6 +517,8 @@ function getChecklistTags(job: Job): string[] {
     return [...(c.cleaningTypes ?? []), ...(c.areas ?? []), ...(extra.addOns ?? []), ...(extra.attentionServices ?? [])];
   }
   const c = checklist as CarChecklist;
+  const groups = (c as CarChecklist & { scopeGroups?: { label: string; items: string[] }[] }).scopeGroups;
+  if (groups?.length) return groups.flatMap(group => group.items);
   return [...(c.cleaningTypes ?? []), ...(c.exteriorServices ?? []), ...(c.interiorServices ?? []), ...(c.deepServices ?? [])];
 }
 
