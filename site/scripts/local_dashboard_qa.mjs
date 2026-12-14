@@ -40,7 +40,23 @@ const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const runtimeErrors = [];
 const apiFailures = [];
+let campaignPreviewRequest;
+let campaignSendAttempted = false;
 page.on('pageerror', error => runtimeErrors.push(error.message));
+await page.route('**/functions/v1/marketplace-api', async route => {
+  const request = route.request();
+  let body;
+  try { body = JSON.parse(request.postData() || '{}'); } catch { return route.continue(); }
+  if (body.name === 'adminPreviewOmnichannelCampaign') {
+    campaignPreviewRequest = body.data;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ counts: { IN_APP: 2 }, eligible: { IN_APP: 2 }, filtered: { IN_APP: 3 }, activityAvailable: true, unknownActivityCount: 1, suspendedCount: 1, asOf: '2026-12-14T00:00:00.000Z' }) });
+  }
+  if (body.name === 'adminSendOmnichannelCampaign') {
+    campaignSendAttempted = true;
+    return route.abort();
+  }
+  return route.continue();
+});
 page.on('response', async response => {
   if (!response.url().includes('/functions/v1/marketplace-api') || response.status() < 400) return;
   const body = (await response.text().catch(() => '')).replace(/\S+@\S+/g, '[email]').replace(/\b\d{6,}\b/g, '[redacted number]').slice(0, 300);
@@ -67,6 +83,16 @@ try {
     }
     const errors = await page.locator('.inline-error, .admin-state.error').count();
     if (errors) throw new Error(`The local ${label} module showed an API error.`);
+    if (label === 'Campaigns') {
+      await page.getByLabel('Sources').selectOption('REGISTERED');
+      await page.getByRole('button', { name: 'Preview eligible audience', exact: true }).click();
+      await page.getByText(/IN_APP: 2 eligible · 3 filtered/).waitFor({ state: 'visible', timeout: 10000 });
+      if (campaignPreviewRequest?.filters?.sources !== 'REGISTERED' || campaignPreviewRequest?.channels?.join(',') !== 'IN_APP') {
+        throw new Error('Registered-user campaign preview did not request the selected in-app audience.');
+      }
+      if (campaignSendAttempted) throw new Error('Campaign QA attempted to dispatch a campaign.');
+      console.log('PASS registered-user in-app campaign preview (synthetic count; no dispatch)');
+    }
     console.log(`PASS local dashboard module ${label}`);
   }
 
