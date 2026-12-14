@@ -557,6 +557,20 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const {error}=await admin.rpc('unregister_push_device',{p_user_id:actor,p_expo_push_token:token});if(error)throw error;
       return {success:true};
     }
+    case 'cleanerRegistrationCredit': {
+      const actor = authed();
+      const claim = input.claim === true;
+      await enforceRateLimit(request, actor, claim ? 'cleaner_credit_claim' : 'cleaner_credit_quote', 20, 300);
+      if (claim) {
+        const profile = await requireActiveMarketplaceAccount(actor);
+        if (!user?.email_confirmed_at || !user?.phone_confirmed_at || !hasCleanerSelfie(profile, actor)) {
+          fail(409, 'Confirm your email and phone and take your cleaner profile selfie before claiming the offer.');
+        }
+      }
+      const { data, error } = await admin.rpc('cleaner_registration_credit', {p_user: actor, p_claim: claim});
+      if (error) throw error;
+      return data;
+    }
     case 'startCleanerIdentityVerification': {
       const actor = authed();
       await enforceRateLimit(request, actor, 'didit_session', 5, 3600);
@@ -584,7 +598,7 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       }
       const verificationFeeBalance = Number(profile.commissionbalance ?? 0);
       if (!profile.cleanerverificationfeepaidat && verificationFeeBalance < 2.00) {
-        fail(402, 'Add $2.00 to your Detail wallet: $1.00 pays the one-time identity check and $1.00 remains as your minimum cleaner commission deposit.');
+        fail(402, 'Fund the remaining cleaner registration amount in your Detail wallet before starting verification.');
       }
       const { data: feeReceipt, error: feeError } = await admin.rpc('charge_cleaner_verification_fee', { p_user_id: actor });
       if (feeError) {
@@ -1339,9 +1353,9 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const idempotencyKey = requireKey(input.idempotencyKey);
       const digits = text(input.phone, 40).replace(/[ +().-]/g, '');
       const phone = digits.replace(/^263/, '0');
-      if (!Number.isFinite(amount) || amount !== round2(amount) || (verification ? amount !== 2.00 : amount < 1.00) || amount > 1000 ||
+      if (!Number.isFinite(amount) || amount !== round2(amount) || (verification ? amount < 0.01 || amount > 2.00 : amount < 1.00) || amount > 1000 ||
           String(input.currency ?? 'USD').toUpperCase() !== 'USD') {
-        fail(400, verification ? 'Cleaner registration payments must be exactly $2.00 USD.' : 'Commission top-ups must be between $1.00 and $1,000 USD.');
+        fail(400, verification ? 'Enter a valid cleaner registration amount in USD.' : 'Commission top-ups must be between $1.00 and $1,000 USD.');
       }
       if (!/^07[78][0-9]{7}$/.test(phone)) fail(400, 'Enter a valid EcoCash mobile number.');
       const profile = await requireActiveMarketplaceAccount(actor);
@@ -1363,9 +1377,10 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
       const existing = await existingPayment();
       if (existing) return { referenceNumber: reference, status: existing.wallet_attempt_status ?? existing.status };
 
-      if (verification && (amount !== 2.00 || Number(profile.commissionbalance) >= 2.00 ||
-          profile.cleanerverificationfeepaidat || profile.verificationstatus === 'VERIFIED')) {
-        fail(409, 'Return to cleaner registration to start or check your identity verification.');
+      if (verification) {
+        const { data: quote, error: quoteError } = await admin.rpc('cleaner_registration_credit',{p_user:actor,p_claim:false});
+        if (quoteError) throw quoteError;
+        if (Number(quote?.due) !== amount) fail(409, 'The amount due has changed. Refresh your wallet before paying.');
       }
       await assertPaymentsAvailable();
       await enforceRateLimit(request, actor, 'wallet_topup', 6, 3600);
@@ -2125,6 +2140,47 @@ async function dispatch(name: string, input: Json, request: Request, user: User 
         return {...row,id:row.id,createdAt:row.createdat};
       });
       return {rows,nextCursor:(data?.length??0)>pageSize?rows.at(-1)?.id??null:null};
+    }
+    case 'adminListCleanerCreditCampaigns': {
+      await requireAdmin(authed(), 'finance.write');
+      const { data, error } = await admin.from('cleaner_credit_campaigns')
+        .select('id,name,audience,timing,amount,max_claims,granted,starts_at,ends_at,ended_at')
+        .order('starts_at', {ascending:false}).limit(100);
+      if(error) throw error;
+      return {campaigns:data};
+    }
+    case 'adminCreateCleanerCreditCampaign': {
+      const actor=authed();
+      await requireAdmin(actor,'finance.write');
+      await requireRecentAdminAuth(actor);
+      await enforceRateLimit(request,actor,'create_cleaner_credit_campaign',8,3600);
+      const id=text(input.id,36), name=text(input.name,100), audience=text(input.audience,20), timing=text(input.timing,20);
+      const amount=Number(input.amount), days=Number(input.days), maxClaims=Number(input.maxClaims);
+      const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const targets=Array.isArray(input.targets) ? [...new Set(input.targets)] : [];
+      if(!uuid.test(id)||!name||!['new','registered','specific','all'].includes(audience)||!['before','after'].includes(timing)
+        ||(timing==='before'&&audience==='registered')||!Number.isFinite(amount)||amount!==round2(amount)||amount<0.01||amount>1000
+        ||!Number.isInteger(days)||days<1||days>365||!Number.isInteger(maxClaims)||maxClaims<1||maxClaims>5000
+        ||targets.length>5000||targets.some(x=>typeof x!=='string'||!uuid.test(x))||((audience==='specific')!==(targets.length>0))) {
+        fail(400,'Enter a valid campaign amount, audience, duration and grant limit.');
+      }
+      const { data,error } = await admin.rpc('create_cleaner_credit_campaign',{
+        p_actor:actor,p_id:id,p_name:name,p_audience:audience,p_timing:timing,p_amount:amount,p_duration:days,p_max:maxClaims,p_targets:targets,
+      });
+      if(error) {
+        if(/Invalid credit campaign settings|Increase the grant limit|Campaign ID unavailable/.test(error.message)) fail(400,error.message);
+        throw error;
+      }
+      return data;
+    }
+    case 'adminEndCleanerCreditCampaign': {
+      const actor=authed(), id=text(input.id,36);
+      await requireAdmin(actor,'finance.write');
+      await requireRecentAdminAuth(actor);
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) fail(400,'Invalid campaign ID.');
+      const {data,error}=await admin.rpc('end_cleaner_credit_campaign',{p_actor:actor,p_id:id});
+      if(error) throw error;
+      return {ended:data};
     }
     case 'adminRecheckPaynowTopup': {
       const actor=authed();

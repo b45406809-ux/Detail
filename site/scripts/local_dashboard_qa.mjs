@@ -184,6 +184,20 @@ try {
     console.log(`PASS local dashboard module ${label}`);
   }
 
+  await page.getByRole('button',{name:'Free Credits',exact:true}).click();
+  await page.getByRole('heading',{name:'Free Credits',exact:true}).waitFor();
+  const campaignName = `Free credit QA ${runId}`;
+  await page.getByLabel('Campaign name').fill(campaignName);
+  await page.getByLabel('Maximum one-time credits').fill('1');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Start campaign',exact:true}).click();
+  const campaign = page.getByRole('article').filter({hasText:campaignName});
+  await campaign.getByText(/0 of 1 grants/).waitFor({timeout:15000});
+  page.once('dialog',dialog=>dialog.accept());
+  await campaign.getByRole('button',{name:'Stop new grants'}).click();
+  await campaign.getByText(/^Ended/).waitFor({timeout:15000});
+  console.log('PASS synthetic Free Credits campaign creation, zero immediate grants, and stopping future grants');
+
   const syntheticCleanerId = await runCleanerKycExceptionSmoke(page);
 
   await page.locator('aside nav button').filter({ hasText: 'Admins & Security' }).click();
@@ -214,6 +228,10 @@ try {
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor({ state: 'visible', timeout: 10000 });
   if (await page.locator('aside nav button').filter({ hasText: 'Admins & Security' }).count()) {
     throw new Error('Bookings-only administrator can see the Admins & Security module.');
+  }
+
+  if (await page.getByRole('button',{name:'Free Credits',exact:true}).count()) {
+    throw new Error('Bookings-only administrator can see Free Credits.');
   }
 
   const session = await page.evaluate(() => Object.entries(localStorage)

@@ -11,6 +11,7 @@ import { Waitlist } from './Waitlist';
 import { Admins } from './Admins';
 import { BlogManager } from './BlogManager';
 import { ProviderBilling } from './ProviderBilling';
+import { FreeCredits } from './FreeCredits';
 import './admin.css';
 
 const routes: Array<[AdminRoute, string, LucideIcon]> = [
@@ -18,7 +19,7 @@ const routes: Array<[AdminRoute, string, LucideIcon]> = [
   ['customers', 'Customers', Users], ['cleaners', 'Cleaners', Sparkles],
   ['payments', 'Payments / Refunds', CreditCard], ['products', 'Products', Package],
   ['analytics', 'Analytics', BarChart3], ['support', 'Support Cases', Headphones],
-  ['waitlist', 'Waitlist', Mail], ['campaigns', 'Campaigns', Mail],
+  ['free-credits', 'Free Credits', CreditCard], ['waitlist', 'Waitlist', Mail], ['campaigns', 'Campaigns', Mail],
   ['blog', 'Blog & GEO', BookOpen],
   ['admins', 'Admins & Security', ShieldCheck],
   ['provider-billing', 'API Billing', CreditCard], ['settings', 'Settings', SettingsIcon],
@@ -26,7 +27,7 @@ const routes: Array<[AdminRoute, string, LucideIcon]> = [
 const routePermissions: Partial<Record<AdminRoute, string>> = {
   bookings: 'bookings.manage',
   customers: 'users.manage', cleaners: 'users.manage',
-  payments: 'finance.read', products: 'finance.read', analytics: 'finance.read',
+  'free-credits': 'finance.write', payments: 'finance.read', products: 'finance.read', analytics: 'finance.read',
   support: 'support.manage', waitlist: 'marketing.read', campaigns: 'marketing.read', blog: 'marketing.read',
   admins: 'admins.manage', settings: '__elevated__', 'provider-billing': '__elevated__',
 };
@@ -85,6 +86,6 @@ export function AdminDashboard() {
       <nav aria-label="Admin sections">{visibleRoutes.map(([id, label, Icon]) => <button type="button" key={id} className={route === id ? 'active' : ''} aria-current={route === id ? 'page' : undefined} onClick={() => go(id)}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>)}</nav>
       <footer><span>Verified admin · {claims.elevated ? 'Elevated' : 'Standard'}</span><button onClick={() => void signOut()}><LogOut size={14}/> Sign out</button></footer>
     </aside>
-    <div className="admin-content"><button type="button" className="menu-button" aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'provider-billing' ? <ProviderBilling/> : route === 'settings' ? <Settings/> : route === 'waitlist' || route === 'campaigns' ? <Waitlist initialTab={route === 'campaigns' ? 'campaigns' : 'waitlist'}/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
+    <div className="admin-content"><button type="button" className="menu-button" aria-label={menu ? 'Close navigation' : 'Open navigation'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X/> : <Menu/>}</button>{route === 'overview' ? <Overview navigate={go} canViewUsage={claims.elevated}/> : route === 'provider-billing' ? <ProviderBilling/> : route === 'free-credits' ? <FreeCredits/> : route === 'settings' ? <Settings/> : route === 'waitlist' || route === 'campaigns' ? <Waitlist initialTab={route === 'campaigns' ? 'campaigns' : 'waitlist'}/> : route === 'admins' ? <Admins/> : route === 'blog' ? <BlogManager/> : <DataModule key={`${route}:${focus ?? ''}`} kind={route} focusId={focus} navigate={go}/>}</div>
   </main>;
 }

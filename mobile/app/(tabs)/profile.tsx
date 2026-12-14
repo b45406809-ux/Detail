@@ -44,7 +44,6 @@ import { uploadProfilePhoto } from '../../services/storage';
 import { hasCurrentPushDevice, registerCurrentPushDevice, unregisterCurrentPushDevice } from '../../services/pushRegistration';
 import { configureNotificationChannels } from '../../services/notifications';
 import { StarRating } from '../../components/StarRating';
-import { needsCleanerVerificationTopUp } from '../../utils/cleanerVerification';
 
 export default function ProfileScreen() {
   const { user, profile, updateProfile, refreshProfile } = useAuth();
@@ -170,14 +169,7 @@ export default function ProfileScreen() {
   };
 
   const handleBecomeCleaner = () => {
-    if (needsCleanerVerificationTopUp(profile)) {
-      appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Already paid? Check payment', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1', recheck: '1' } }) },
-        { text: 'Add $2.00', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } }) },
-      ]);
-      return;
-    }
+    // Check sponsorship in registration before opening the payment wallet.
     router.push('/register-cleaner');
   };
 
