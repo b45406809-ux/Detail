@@ -49,6 +49,29 @@ if (process.env.STATUS_ONLY === 'true') {
 }
 const lang = listing.language;
 
+const versionCode = process.env.PROMOTE_VERSION_CODE?.trim();
+if (versionCode) {
+  // Keep promotion separate from listing edits. Fail before commit if the track update fails.
+  if (!/^[1-9][0-9]*$/.test(versionCode)) throw new Error('Invalid Play version code.');
+  const tracks = (await request(`${e}/tracks`, 'GET')).tracks ?? [];
+  const onTrack = (name) => tracks.find(track => track.track === name)?.releases ?? [];
+  if (onTrack('production').some(release => release.status !== 'draft' && release.versionCodes?.map(String).includes(versionCode))) {
+    throw new Error(`Version ${versionCode} is already on production; no change made.`);
+  }
+  if (!onTrack('internal').some(release => release.status === 'completed' && release.versionCodes?.map(String).includes(versionCode))) {
+    throw new Error(`Version ${versionCode} is not active on internal testing; no change made.`);
+  }
+  await request(`${e}/tracks/production`, 'PUT', JSON.stringify({
+    track: 'production',
+    releases: [{ versionCodes: [versionCode], status: 'completed', releaseNotes: [{ language: lang, text: 'Improvements to cleaner verification, booking details, and app reliability.' }] }],
+  }));
+  await request(`${e}:commit`, 'POST', '{}');
+  const result = `Google Play accepted production submission for version ${versionCode}; review and rollout are not confirmed by this receipt.`;
+  console.log(result);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, result + '\n');
+  process.exit(0);
+}
+
 await attempt('Store listing text (title, short and full description)', () => request(`${e}/listings/${lang}`, 'PUT', JSON.stringify(listing)));
 await attempt('Contact details (email, website, phone)', () => request(`${e}/details`, 'PATCH', JSON.stringify({ contactEmail: 'support@detailapp.co.zw', contactWebsite: 'https://detailapp.co.zw', contactPhone: '+263714885936', defaultLanguage: lang })));
 await attempt('App icon', async () => request(`${u}/listings/${lang}/icon?uploadType=media`, 'POST', await readFile('play-store/icon.png'), 'image/png'));
@@ -65,14 +88,6 @@ if (shots.length) {
     }
   });
 } else note(false, 'Phone screenshots — none found in play-store/screenshots');
-
-const versionCode = process.env.PROMOTE_VERSION_CODE;
-if (versionCode) {
-  await attempt(`Production release of version ${versionCode}`, () => request(`${e}/tracks/production`, 'PUT', JSON.stringify({
-    track: 'production',
-    releases: [{ versionCodes: [versionCode], status: 'completed', releaseNotes: [{ language: lang, text: 'Detail stays in light mode while dark mode is being refined. This update also improves booking progress and job notifications.' }] }],
-  })));
-}
 
 await attempt('Changes sent to Google Play (review starts for anything that needs it)', () => request(`${e}:commit`, 'POST', '{}'));
 report.push('ℹ️ Do once in Play Console (no API): App content → Data safety, Content rating, Target audience, Ads, App access, and the background-location / foreground-service declarations with a short video.');
