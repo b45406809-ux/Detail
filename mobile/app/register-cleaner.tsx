@@ -37,6 +37,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { auth, sendEmailVerification, supabase } from '../services/supabase';
 import { callFunction } from '../services/functions';
+import { cleanerCreditQuote, type CleanerCreditQuote } from '../services/payments';
 import { ServiceCategory } from '../types';
 import { uploadProfilePhoto } from '../services/storage';
 import { CLEANER_SOP_VERSION, getCleanerServiceSop, type CleanerService } from '../utils/cleanerSop';
@@ -147,6 +148,28 @@ export default function RegisterCleanerScreen() {
   const exceptionActive = !!profile?.cleanerKycExceptionAt && verificationStatus !== 'REJECTED';
   const verificationPresentation = cleanerVerificationPresentation(profile, identityCheckState);
 
+  const [creditQuote,setCreditQuote]=useState<CleanerCreditQuote>();
+  const [claimingCredit,setClaimingCredit]=useState(false);
+  useEffect(()=>{
+    let mounted=true;
+    if (profile?.uid && !isIdentityVerified) void cleanerCreditQuote()
+      .then(result=>{if(mounted)setCreditQuote(result);}).catch(()=>undefined);
+    return ()=>{mounted=false;};
+  },[profile?.uid,profile?.commissionBalance,isIdentityVerified]);
+  const claimCredit=async()=>{
+    if(claimingCredit)return;
+    setClaimingCredit(true);
+    try{
+      const result=await cleanerCreditQuote(true);
+      setCreditQuote(result);
+      await refreshProfile();
+      appAlert(result.awarded>0?'Free credit applied':'Offer unavailable',result.awarded>0
+        ? `$${result.awarded.toFixed(2)} in commission credit. Registration amount still due: $${result.due.toFixed(2)}.`
+        : 'No new credit could be claimed. Check the amount due before paying.');
+    }catch(e){appAlert('Could not claim credit',e instanceof Error?e.message:'Try again later.');}
+    finally{setClaimingCredit(false);}
+  };
+
   const captureCleanerSelfie = async () => {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -210,9 +233,13 @@ export default function RegisterCleanerScreen() {
   }, [profile?.uid, profile?.verificationStatus, profile?.cleanerVerificationFeePaidAt, refreshProfile]);
 
   const startIdentityCheck = async () => {
+    if(creditQuote?.offer && !creditQuote.awarded && needsCleanerVerificationTopUp(profile)){
+      appAlert('Free registration credit available','Claim your eligible credit below before paying or starting your identity check.');
+      return;
+    }
     appAlert(
       'Identity verification',
-      'Cleaner registration requires a $2.00 payment: $1.00 pays the one-time identity check and $1.00 remains as your minimum prepaid commission credit, covering up to $10 of bookings. Once verification starts, the fee is non-refundable where permitted by law, except where the verification service was not provided. If your check is declined, you cannot accept jobs; contact Detail support to correct your details or appeal. You can retry without paying the one-time fee again. Your identity documents are handled by our verification provider; Detail receives the decision, not your ID images.',
+      creditQuote?.awarded ? `Your promotional commission credit helps cover the $2.00 registration requirement. $1.00 pays for identity verification and $1.00 remains as prepaid commission credit. Amount still due: $${creditQuote.due.toFixed(2)}. Detail receives the provider decision, not your ID images.` : 'Cleaner registration requires a $2.00 payment: $1.00 pays the one-time identity check and $1.00 remains as your minimum prepaid commission credit, covering up to $10 of bookings. Once verification starts, the fee is non-refundable where permitted by law, except where the verification service was not provided. If your check is declined, you cannot accept jobs; contact Detail support to correct your details or appeal. You can retry without paying the one-time fee again. Your identity documents are handled by our verification provider; Detail receives the decision, not your ID images.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Continue', onPress: () => { void launchIdentityCheck(); } },
@@ -448,7 +475,7 @@ export default function RegisterCleanerScreen() {
                 {verificationPresentation.title}
               </Text>
               <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
-                {verificationPresentation.detail}
+                {creditQuote?.awarded && verificationPresentation.action === 'start' ? 'Your promotional credit is applied. Complete your identity check to continue.' : verificationPresentation.detail}
               </Text>
             </View>
             {verificationPresentation.button && (
@@ -463,18 +490,29 @@ export default function RegisterCleanerScreen() {
               </TouchableOpacity>
             )}
           </View>
+          {!isIdentityVerified && (creditQuote?.offer || creditQuote?.awarded) ? (
+            <View className="mb-3 rounded-2xl border border-accent/20 p-4">
+              <Text className="font-sans-bold text-ink">{creditQuote.awarded ? `$${creditQuote.awarded.toFixed(2)} free credit applied` : `$${creditQuote.offer.toFixed(2)} free registration credit available`}</Text>
+              {creditQuote.awarded ? <Text className="text-ink/70">Amount still due: $${creditQuote.due.toFixed(2)}. Identity verification is still required.</Text> :
+                <TouchableOpacity accessibilityRole="button" disabled={claimingCredit} onPress={()=>void claimCredit()} className="py-2">
+                  <Text className="font-sans-bold text-accent">{claimingCredit?'Claiming…':'Claim registration credit'}</Text>
+                </TouchableOpacity>}
+            </View>
+          ) : null}
           {!isIdentityVerified && verificationStatus !== 'PENDING' && needsCleanerVerificationTopUp(profile) && (
             <View className="mb-3 self-start">
-              <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="py-2">
-                <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
-              </TouchableOpacity>
+              {(!creditQuote?.offer || creditQuote.awarded > 0) && (
+                <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1' } })} className="py-2">
+                  <Text className="font-sans-bold text-sm text-accent">Fund verification with EcoCash</Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity accessibilityRole="button" onPress={() => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', recheck: '1' } })} className="py-2">
                 <Text className="font-sans-bold text-sm text-accent">Already paid? Check payment</Text>
               </TouchableOpacity>
             </View>
           )}
           <Text className="font-sans text-[11px] text-ink/65 font-medium mb-8 leading-relaxed">
-            {exceptionActive ? 'Identity verification is optional under your admin onboarding exception. Your one-time fee was already settled. If you choose to continue, the app reuses your paid entitlement and existing Didit session; no second fee is charged. Detail receives the provider decision, not your ID images. A failed identity check still places your cleaner access on hold.' : 'Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.'}
+            {exceptionActive ? 'Identity verification is optional under your admin onboarding exception. Your one-time fee was already settled. If you choose to continue, the app reuses your paid entitlement and existing Didit session; no second fee is charged. Detail receives the provider decision, not your ID images. A failed identity check still places your cleaner access on hold.' : creditQuote?.awarded ? 'Promotional credit does not expire when the campaign ends. Identity verification and the remaining onboarding checks still apply.' : 'Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.'}
           </Text>
 
           <TouchableOpacity

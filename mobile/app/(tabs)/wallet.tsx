@@ -38,7 +38,7 @@ import {
   orderBy,
   limit,
 } from '../../services/supabase';
-import { addFundsToWallet, cancelEcoCashWalletPayment, isTopupFinished, listEcoCashWalletPayments, pendingEcoCashTopup, refreshEcoCashTopup, type EcoCashPayment } from '../../services/payments';
+import { cleanerCreditQuote, addFundsToWallet, cancelEcoCashWalletPayment, isTopupFinished, listEcoCashWalletPayments, pendingEcoCashTopup, refreshEcoCashTopup, type EcoCashPayment } from '../../services/payments';
 import { useCleanerEarnings } from '../../hooks/useCleanerEarnings';
 import { WalletTransaction } from '../../types';
 import { formatDate } from '../../utils/date';
@@ -51,6 +51,16 @@ export default function WalletScreen() {
   const isVerification = verification === '1' && !isCleaner;
   const hasProfile = Boolean(profile);
   const verificationFunded = isVerification && hasProfile && !needsCleanerVerificationTopUp(profile);
+  const [registrationQuote,setRegistrationQuote]=useState<{due:number;offer:number;awarded:number}|null>(null);
+  const verificationDue = registrationQuote?.due ?? 2;
+  const canClaimOffer = isVerification && !!registrationQuote?.offer && !registrationQuote.awarded;
+  useEffect(()=>{
+    setRegistrationQuote(null);
+    let current=true;
+    if (isVerification && user?.uid) void cleanerCreditQuote()
+      .then(r=>{if(current)setRegistrationQuote(r);}).catch(()=>undefined);
+    return ()=>{current=false;};
+  },[isVerification,user?.uid,profile?.commissionBalance,profile?.cleanerVerificationFeePaidAt]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [transactionsLoading, setTransactionsLoading] = useState(true);
   const [transactionsError, setTransactionsError] = useState(false);
@@ -161,8 +171,8 @@ export default function WalletScreen() {
   }, [userId, pendingReference, isVerification, loadPaymentHistory, isLoading, checkingPayment, refreshProfile]));
 
   useEffect(() => {
-    if (isVerification) setIsAddFundsOpen(hasProfile && !verificationFunded && recheck !== '1');
-  }, [isVerification, hasProfile, verificationFunded, recheck]);
+    if (isVerification) setIsAddFundsOpen(hasProfile && !verificationFunded && !canClaimOffer && recheck !== '1');
+  }, [isVerification, hasProfile, verificationFunded, canClaimOffer, recheck]);
 
 
   // Real-time transaction feed from Firestore
@@ -185,15 +195,18 @@ export default function WalletScreen() {
 
   const handleAddFunds = async () => {
     if (verificationFunded && !pendingReference) return;
+    if (canClaimOffer && !pendingReference) {
+      setIsAddFundsOpen(false); router.push('/register-cleaner'); return;
+    }
     if (!pendingReference && !isCleaner && !isVerification) {
       setIsAddFundsOpen(false);
       router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } });
       return;
     }
-    const value = isVerification ? 2.00 : Number(amount);
+    const value = isVerification ? verificationDue : Number(amount);
     const phone = ecoCashPhone.trim().replace(/[ +().-]/g, '').replace(/^263/, '0');
-    if (!pendingReference && (!Number.isFinite(value) || value < (isVerification ? 2 : 1) || value > 1000 || Math.round(value * 100) / 100 !== value)) {
-      appAlert('Invalid amount', isVerification ? 'Cleaner registration requires exactly $2.00 USD.' : 'Enter a commission top-up from $1.00 to $1,000 USD.');
+    if (!pendingReference && (!Number.isFinite(value) || value < (isVerification ? 0.01 : 1) || value > 1000 || Math.round(value * 100) / 100 !== value)) {
+      appAlert('Invalid amount', isVerification ? 'Refresh your wallet to check the amount still due.' : 'Enter a commission top-up from $1.00 to $1,000 USD.');
       return;
     }
     if (!pendingReference && !/^07[78][0-9]{7}$/.test(phone)) {
@@ -389,12 +402,12 @@ export default function WalletScreen() {
           <Wallet size={18} color="rgba(255,255,255,0.7)" />
           <Text className="text-xs font-display font-black text-white/70 uppercase tracking-widest">{verificationFunded ? 'Cleaner registration · funded' : 'Cleaner registration · amount to pay'}</Text>
         </View>
-        <Text className="text-2xl font-display font-black text-white mb-1">{verificationFunded ? 'No payment due' : '$2.00 due'}</Text>
+        <Text className="text-2xl font-display font-black text-white mb-1">{verificationFunded ? 'No payment due' : `$${verificationDue.toFixed(2)} due`}</Text>
         {!verificationFunded && <Text className="font-sans text-xs text-white/60 mb-1">This is the amount to pay, not money in your account.</Text>}
         <Text className="font-sans text-sm text-white/70 font-medium">$1 pays the one-time identity check and $1 remains as prepaid commission credit.</Text>
-        {(verificationFunded || isVerification || pendingReference) && <TouchableOpacity onPress={() => verificationFunded ? router.replace('/register-cleaner') : setIsAddFundsOpen(true)} className="mt-6 bg-white/20 py-3 rounded-2xl flex-row items-center justify-center gap-2" activeOpacity={0.8}>
+        {(verificationFunded || isVerification || pendingReference) && <TouchableOpacity onPress={() => verificationFunded || (canClaimOffer && !pendingReference) ? router.replace('/register-cleaner') : setIsAddFundsOpen(true)} className="mt-6 bg-white/20 py-3 rounded-2xl flex-row items-center justify-center gap-2" activeOpacity={0.8}>
           <Plus size={16} color="#fff" />
-          <Text className="text-white font-display font-black text-xs uppercase tracking-wider">{verificationFunded ? 'Continue cleaner registration' : pendingReference ? 'Check EcoCash payment' : 'Fund verification'}</Text>
+          <Text className="text-white font-display font-black text-xs uppercase tracking-wider">{verificationFunded ? 'Continue cleaner registration' : pendingReference ? 'Check EcoCash payment' : canClaimOffer ? 'Claim registration credit' : 'Fund verification'}</Text>
         </TouchableOpacity>}
       </View>}
 
@@ -486,7 +499,7 @@ export default function WalletScreen() {
             ) : (
               <>
                 <Text className="font-sans text-sm text-ink/65 mb-5">
-                  {isVerification ? 'Pay $2.00 USD: $1.00 covers your identity check and $1.00 remains as your minimum cleaner commission deposit.' : 'Commission top-ups start at $1.00 USD. Top-ups first clear any commission due.'}
+                  {isVerification ? `Pay $${verificationDue.toFixed(2)} USD. The $2 registration total includes a $1 identity check and $1 prepaid commission credit.` : 'Commission top-ups start at $1.00 USD. Top-ups first clear any commission due.'}
                 </Text>
                 {!isVerification && <>
                   <Text className="font-sans-bold text-sm text-ink mb-2">Amount (USD)</Text>
@@ -502,7 +515,7 @@ export default function WalletScreen() {
               className="bg-accent py-5 rounded-[32px] items-center">
               {isLoading ? <ActivityIndicator color="#fff" /> : (
                 <Text className="text-white font-display font-black text-sm">
-                  {pendingReference ? 'Check payment status' : canRetryPayment ? 'Retry payment' : `Pay $${isVerification ? '2.00' : amount || '0.00'}`}
+                  {pendingReference ? 'Check payment status' : canRetryPayment ? 'Retry payment' : `Pay $${isVerification ? verificationDue.toFixed(2) : amount || '0.00'}`}
                 </Text>
               )}
             </TouchableOpacity>

@@ -61,7 +61,6 @@ import { callFunction } from '../../services/functions';
 import { Mapbox, IS_MAPBOX_AVAILABLE } from '../../services/mapbox';
 import { recordMapboxUsage } from '../../services/usageMetrics';
 import { CleanerLocationPermissionError, completeCleanerPresenceStart, startCleanerLocationUpdates, stopCleanerLocationUpdates } from '../../services/locationTracking';
-import { needsCleanerVerificationTopUp } from '../../utils/cleanerVerification';
 import { useCleanerEarnings } from '../../hooks/useCleanerEarnings';
 
 function requiresCleanerRegistration(message: string) {
@@ -213,26 +212,8 @@ export default function HomeScreen() {
         && profile?.cleanerAgreementAccepted
         && (profile?.verificationStatus === 'VERIFIED' || (!!profile?.cleanerKycExceptionAt && profile?.verificationStatus !== 'REJECTED'));
       if (!isRegistered) {
-        if (needsCleanerVerificationTopUp(profile)) {
-          appAlert('Add registration funds', 'Add $2.00: $1.00 pays for your identity check and $1.00 remains as commission credit.', [
-            { text: 'Not now', style: 'cancel' },
-            { text: 'Already paid? Check payment', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1', recheck: '1' } }) },
-            { text: 'Add $2.00', onPress: () => router.push({ pathname: '/(tabs)/wallet', params: { verification: '1', returnToCleaner: '1' } }) },
-          ]);
-          return;
-        }
-        appAlert(
-          'Cleaner Registration Required',
-          'To work as a cleaner, make the $2.00 registration payment: $1.00 pays the one-time identity check and $1.00 remains as minimum prepaid commission credit, covering up to $10 of bookings. Verify your mobile and email and accept the cleaner agreement.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Register Now',
-              style: 'default',
-              onPress: () => router.push('/register-cleaner'),
-            },
-          ]
-        );
+        // Registration shows any eligible sponsorship before offering payment.
+        router.push('/register-cleaner');
         return;
       }
       callFunction('setActiveRole', { role: 'CLEANER' }).then(() => setViewRole('CLEANER')).catch((e:any) => {

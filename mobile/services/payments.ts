@@ -19,6 +19,10 @@ const readIntent = async (uid: string): Promise<TopupIntent | null> => {
   const saved = await AsyncStorage.getItem(storageKey(uid));
   try { return JSON.parse(saved ?? 'null'); } catch { return null; }
 };
+export type CleanerCreditQuote = { offer: number; awarded: number; due: number };
+export const cleanerCreditQuote = (claim = false) =>
+  callFunction<{claim:boolean},CleanerCreditQuote>('cleanerRegistrationCredit',{claim});
+
 export const isTopupFinished = (status: string) => ['PAID', 'FAILED', 'CANCELLED', 'APP_CANCELLED', 'EXPIRED', 'REFUNDED'].includes(status);
 
 export function listEcoCashWalletPayments(offset: number, verificationOnly = false) {
