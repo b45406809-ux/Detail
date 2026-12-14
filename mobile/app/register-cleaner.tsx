@@ -1,4 +1,4 @@
-import { needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
+import { cleanerVerificationPresentation, needsCleanerVerificationTopUp } from '@/utils/cleanerVerification';
 import { appAlert } from '@/components/AppDialog';
 import { goBackSafely } from '@/utils/navigation';
 // Cleaner registration — collects the identity/verification info required by
@@ -144,8 +144,8 @@ export default function RegisterCleanerScreen() {
 
   const verificationStatus = profile?.verificationStatus ?? 'NOT_STARTED';
   const isIdentityVerified = verificationStatus === 'VERIFIED';
-  const verificationSubmitted = identityCheckState === 'UNDER_REVIEW';
-  const verificationNeedsHelp = identityCheckState === 'ACTION_REQUIRED' || identityCheckState === 'EXPIRED' || identityCheckState === 'UNAVAILABLE';
+  const exceptionActive = !!profile?.cleanerKycExceptionAt && verificationStatus !== 'REJECTED';
+  const verificationPresentation = cleanerVerificationPresentation(profile, identityCheckState);
 
   const captureCleanerSelfie = async () => {
     try {
@@ -445,20 +445,20 @@ export default function RegisterCleanerScreen() {
             </View>
             <View className="flex-1">
               <Text className="text-sm font-display font-black text-ink">
-                {isIdentityVerified ? 'Identity verified' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Verification needs attention' : verificationSubmitted ? 'Under review' : identityCheckState === 'IN_PROGRESS' ? 'Verification in progress' : identityCheckState === 'CHECKING' ? 'Checking verification' : 'Identity verification'}
+                {verificationPresentation.title}
               </Text>
               <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
-                {isIdentityVerified ? 'Verified cleaners can accept jobs.' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'You cannot accept jobs until verified. Contact support to correct details or appeal.' : verificationSubmitted ? 'Your submitted identity check is being reviewed. You can refresh its status.' : identityCheckState === 'IN_PROGRESS' || identityCheckState === 'NOT_STARTED' ? 'Your check is not submitted yet. Continue the existing verification session to finish.' : identityCheckState === 'CHECKING' ? 'Checking the status of your existing identity check.' : 'Cleaner registration requires $2.00: $1.00 for the identity check and $1.00 remaining as minimum commission credit, covering up to $10 of bookings.'}
+                {verificationPresentation.detail}
               </Text>
             </View>
-            {!isIdentityVerified && (
+            {verificationPresentation.button && (
               <TouchableOpacity
-                onPress={verificationSubmitted ? refreshIdentityCheck : verificationNeedsHelp || verificationStatus === 'REJECTED' ? () => router.push('/help') : verificationStatus === 'PENDING' ? launchIdentityCheck : startIdentityCheck}
+                onPress={verificationPresentation.action === 'none' ? undefined : verificationPresentation.action === 'check_status' ? refreshIdentityCheck : verificationPresentation.action === 'contact_support' ? () => router.push('/help') : verificationPresentation.action === 'start' ? startIdentityCheck : launchIdentityCheck}
                 disabled={isCheckingIdentity}
                 className="bg-accent px-3 py-2 rounded-xl"
               >
                 {isCheckingIdentity ? <ActivityIndicator color="#fff" size="small" /> : (
-                  <Text className="text-white text-xs font-display font-black">{verificationSubmitted ? 'Check status' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Contact support' : verificationStatus === 'PENDING' ? 'Continue verification' : 'Start'}</Text>
+                  <Text className="text-white text-xs font-display font-black">{verificationPresentation.button}</Text>
                 )}
               </TouchableOpacity>
             )}
@@ -474,7 +474,7 @@ export default function RegisterCleanerScreen() {
             </View>
           )}
           <Text className="font-sans text-[11px] text-ink/65 font-medium mb-8 leading-relaxed">
-            Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.
+            {exceptionActive ? 'Identity verification is optional under your admin onboarding exception. Your one-time fee was already settled. If you choose to continue, the app reuses your paid entitlement and existing Didit session; no second fee is charged. Detail receives the provider decision, not your ID images. A failed identity check still places your cleaner access on hold.' : 'Our verification provider checks your identity. Detail receives the decision, not your ID images. Cleaner registration requires $2.00: $1.00 pays the identity check and $1.00 remains as minimum commission credit, covering up to $10 of bookings. The verification fee is non-refundable where permitted by law, except if the service was not provided. If your check is declined, you cannot accept jobs and can contact support to appeal or correct your details.'}
           </Text>
 
           <TouchableOpacity

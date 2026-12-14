@@ -12,6 +12,9 @@ const runId = (process.env.QA_RUN_ID || '').replace(/[^a-zA-Z0-9-]/g, '').slice(
 if (!supabaseUrl || !anonKey || !serviceKey || !elevatedEmail || !elevatedPassword || !restrictedEmail || !restrictedPassword || !runId) {
   throw new Error('Local dashboard QA requires the isolated Supabase fixture pool.');
 }
+if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(supabaseUrl)) {
+  throw new Error('Synthetic dashboard QA is restricted to a local Supabase fixture pool.');
+}
 
 async function rest(table, query) {
   const response = await fetch(`${supabaseUrl}/rest/v1/${table}?${query}`, {
@@ -19,6 +22,91 @@ async function rest(table, query) {
   });
   if (!response.ok) throw new Error(`Local dashboard persistence check failed (HTTP ${response.status}).`);
   return response.json();
+}
+
+async function restWrite(table, method, body, query = '') {
+  const response = await fetch(`${supabaseUrl}/rest/v1/${table}${query ? `?${query}` : ''}`, {
+    method,
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json', prefer: 'return=representation' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Local synthetic fixture write failed (HTTP ${response.status}).`);
+  return response.json().catch(() => []);
+}
+
+async function rpc(name, body) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Local synthetic settlement RPC failed (HTTP ${response.status}).`);
+  return response.json();
+}
+
+async function runCleanerKycExceptionSmoke(page) {
+  const idTag = crypto.randomUUID().replaceAll('-', '').slice(0, 18);
+  const email = `kyc-exception-${runId}-${idTag}@example.invalid`;
+  let cleanerId;
+  let auditId;
+  try {
+    const createResponse = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: `Detail-QA-${idTag}-9x!`, email_confirm: true, user_metadata: { displayName: 'Synthetic Cleaner QA' } }),
+    });
+    if (!createResponse.ok) throw new Error(`Synthetic cleaner account creation failed (HTTP ${createResponse.status}).`);
+    cleanerId = (await createResponse.json()).id;
+    if (!cleanerId) throw new Error('Synthetic cleaner account did not return an ID.');
+    await restWrite('users', 'PATCH', {
+      role: 'CLEANER', verificationstatus: 'NOT_STARTED', cleaneronboardingcomplete: false,
+      cleaneragreementaccepted: false, balance: 0, commissionbalance: 0,
+      photourl: `detail-media/profile-photos/${cleanerId}/avatar.jpg`, cleanerselfieat: new Date().toISOString(),
+    }, `id=eq.${cleanerId}`);
+    const paymentId = `qa_kyc_${idTag}`;
+    await restWrite('payments', 'POST', {
+      id: paymentId, customerid: cleanerId, provider: 'PAYNOW', reference: `qa-kyc-ref-${idTag}`,
+      amount: 2, currency: 'USD', status: 'PENDING', data: { type: 'wallet_topup', purpose: 'VERIFICATION', channel: 'ECOCASH' },
+    });
+    const settlement = await rpc('apply_paynow_status', { p_reference: `qa-kyc-ref-${idTag}`, p_status: 'Paid', p_amount: 2 });
+    if (settlement?.status !== 'PAID') throw new Error('Synthetic Paynow settlement did not credit the registration payment.');
+
+    await page.goto(`${baseUrl}/admin/cleaners/${cleanerId}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Synthetic Cleaner QA', exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+    await page.getByRole('button', { name: 'Didit KYC', exact: true }).click();
+    const dialogs = [];
+    page.on('dialog', async dialog => {
+      dialogs.push(dialog.type());
+      await (dialog.type() === 'prompt' ? dialog.accept('Synthetic QA: paid cleaner exception behavior.') : dialog.accept());
+    });
+    await page.getByRole('button', { name: 'Skip KYC', exact: true }).click();
+    await page.getByText('Accepted by admin · ID verification optional', { exact: true }).waitFor({ state: 'visible', timeout: 15000 });
+    page.removeAllListeners('dialog');
+    if (dialogs.join(',') !== 'prompt,confirm') throw new Error('Skip KYC did not require a reason and a confirmation.');
+
+    const profiles = await rest('users', new URLSearchParams({ select: 'verificationstatus,cleanerkycexceptionat,balance,commissionbalance,cleanerverificationfeepaidat', id: `eq.${cleanerId}` }).toString());
+    const feeRows = await rest('wallettransactions', new URLSearchParams({ select: 'id,type,amount,status,idempotencykey', userid: `eq.${cleanerId}`, idempotencykey: `eq.cleaner_kyc_fee_${cleanerId}` }).toString());
+    const audits = await rest('adminauditevents', new URLSearchParams({ select: 'id,actorid,targetid,reason,createdat,data', action: 'eq.accept_cleaner_kyc_exception', targetid: `eq.${cleanerId}` }).toString());
+    if (profiles[0]?.verificationstatus !== 'NOT_STARTED' || !profiles[0]?.cleanerkycexceptionat || Number(profiles[0]?.balance) !== 1 || Number(profiles[0]?.commissionbalance) !== 1) {
+      throw new Error('Synthetic dashboard action changed KYC status or failed to preserve the remaining commission credit.');
+    }
+    if (feeRows.length !== 1 || feeRows[0].type !== 'DEBIT' || Number(feeRows[0].amount) !== 1 || feeRows[0].status !== 'COMPLETED') {
+      throw new Error('Synthetic dashboard action did not settle exactly one verification fee.');
+    }
+    if (audits.length !== 1 || !audits[0].actorid || audits[0].targetid !== cleanerId || !audits[0].reason || audits[0].data?.paymentReference !== `qa-kyc-ref-${idTag}` || audits[0].data?.identityVerified !== false) {
+      throw new Error('Synthetic dashboard exception audit is incomplete or does not distinguish identity verification.');
+    }
+    auditId = audits[0].id;
+    console.log('PASS synthetic cleaner KYC exception dashboard: reason/confirmation, settled fee, distinct Didit state and audit');
+    return cleanerId;
+  } finally {
+    if (auditId) await restWrite('adminauditevents', 'DELETE', {}, `id=eq.${auditId}`).catch(() => undefined);
+    else if (cleanerId) {
+      const remaining = await rest('adminauditevents', new URLSearchParams({ select: 'id', action: 'eq.accept_cleaner_kyc_exception', targetid: `eq.${cleanerId}` }).toString()).catch(() => []);
+      for (const row of remaining) await restWrite('adminauditevents', 'DELETE', {}, `id=eq.${row.id}`).catch(() => undefined);
+    }
+    if (cleanerId) await fetch(`${supabaseUrl}/auth/v1/admin/users/${cleanerId}`, { method: 'DELETE', headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } }).catch(() => undefined);
+  }
 }
 
 async function signIn(page, email, password) {
@@ -96,6 +184,8 @@ try {
     console.log(`PASS local dashboard module ${label}`);
   }
 
+  const syntheticCleanerId = await runCleanerKycExceptionSmoke(page);
+
   await page.locator('aside nav button').filter({ hasText: 'Admins & Security' }).click();
   const inviteEmail = `detail-qa-invite-${runId}@example.invalid`;
   await page.getByLabel('Invite email').fill(inviteEmail);
@@ -140,6 +230,16 @@ try {
   if (denied.status !== 403 || !String(deniedBody.error ?? '').toLowerCase().includes('permission')) {
     throw new Error('Bookings-only administrator was not rejected from the invite action.');
   }
+  const exceptionDenied = await fetch(`${supabaseUrl}/functions/v1/marketplace-api`, {
+    method: 'POST',
+    headers: { apikey: anonKey, authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'adminMutation', data: { action: 'accept_cleaner_kyc_exception', targetId: syntheticCleanerId, reason: 'Synthetic unauthorized admin test', idempotencyKey: crypto.randomUUID() } }),
+  });
+  const exceptionDeniedBody = await exceptionDenied.json().catch(() => ({}));
+  if (exceptionDenied.status !== 403 || !String(exceptionDeniedBody.error ?? '').toLowerCase().includes('permission')) {
+    throw new Error('A bookings-only administrator was not rejected from the cleaner KYC exception action.');
+  }
+  console.log('PASS restricted administrator cannot apply a cleaner KYC exception');
   const unauthorizedRows = await rest('admininvites', new URLSearchParams({ select: 'id', email: `eq.detail-qa-denied-${runId}@example.invalid` }).toString());
   if (unauthorizedRows.length) throw new Error('Denied invite action left a partial backend record.');
   console.log('PASS restricted admin route and invite action denial; no partial record');

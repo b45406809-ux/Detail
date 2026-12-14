@@ -57,7 +57,7 @@ export default function ProfileScreen() {
   const hasApprovedCleanerAccount = profile?.cleanerOnboardingComplete === true
     && profile?.hasAgreedToTerms === true
     && profile?.cleanerAgreementAccepted === true
-    && profile?.verificationStatus === 'VERIFIED';
+    && (profile?.verificationStatus === 'VERIFIED' || (!!profile?.cleanerKycExceptionAt && profile?.verificationStatus !== 'REJECTED'));
   useEffect(() => { setProfilePhotoFailed(false); }, [profile?.photoURL]);
   useEffect(() => { hasCurrentPushDevice().then(setNotificationsOn).catch(() => setNotificationsOn(false)); }, [user?.uid]);
 
@@ -464,6 +464,12 @@ export default function ProfileScreen() {
         {hasApprovedCleanerAccount && <TouchableOpacity className="mx-5 mb-4 rounded-3xl bg-surface p-4"
           onPress={() => router.push('/account/services')}>
           <Text className="font-display text-ink">Laundry and carpet services</Text>
+        </TouchableOpacity>}
+
+        {profile?.role === 'CLEANER' && profile.cleanerKycExceptionAt && profile.verificationStatus !== 'VERIFIED' && profile.verificationStatus !== 'REJECTED' && <TouchableOpacity accessibilityRole="button" className="mx-5 mb-4 rounded-3xl bg-surface p-4 border border-accent/20"
+          onPress={() => router.push('/register-cleaner')}>
+          <Text className="font-display font-bold text-ink">Finish verification (optional)</Text>
+          <Text className="mt-1 font-sans text-xs text-ink/65">Your onboarding exception is active. You can complete the existing paid identity check here; no second fee is charged.</Text>
         </TouchableOpacity>}
 
         {/* Settings toggle */}
