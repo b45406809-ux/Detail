@@ -60,6 +60,7 @@ export default function RegisterCleanerScreen() {
   const [experience, setExperience] = useState('');
   const [organizationCode, setOrganizationCode] = useState('');
   const [isCheckingIdentity, setIsCheckingIdentity] = useState(false);
+  const [identityCheckState, setIdentityCheckState] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingSelfie, setIsUploadingSelfie] = useState(false);
   const [selfieCaptured, setSelfieCaptured] = useState(false);
@@ -143,6 +144,8 @@ export default function RegisterCleanerScreen() {
 
   const verificationStatus = profile?.verificationStatus ?? 'NOT_STARTED';
   const isIdentityVerified = verificationStatus === 'VERIFIED';
+  const verificationSubmitted = identityCheckState === 'UNDER_REVIEW';
+  const verificationNeedsHelp = identityCheckState === 'ACTION_REQUIRED' || identityCheckState === 'EXPIRED' || identityCheckState === 'UNAVAILABLE';
 
   const captureCleanerSelfie = async () => {
     try {
@@ -177,6 +180,7 @@ export default function RegisterCleanerScreen() {
     setIsCheckingIdentity(true);
     try {
       const result = await callFunction<undefined, { status: string; state?: string; recovery?: string }>('refreshCleanerIdentityVerification');
+      setIdentityCheckState(result.state ?? null);
       if (result.status === 'VERIFIED') appAlert('Identity verified', 'Your identity check is complete.');
       else if (result.state === 'ACTION_REQUIRED') appAlert('Verification needs attention', 'You cannot accept jobs until your identity is verified. Check your details and contact Detail support if you believe this is a mistake.');
       else if (result.state === 'EXPIRED' || result.state === 'UNAVAILABLE') appAlert('Verification needs help', result.recovery || 'Contact Detail support to recover your existing verification.');
@@ -188,6 +192,22 @@ export default function RegisterCleanerScreen() {
       setIsCheckingIdentity(false);
     }
   };
+
+  useEffect(() => {
+    if (!profile?.uid || profile.verificationStatus !== 'PENDING' || !profile.cleanerVerificationFeePaidAt) return;
+    let active = true;
+    setIdentityCheckState('CHECKING');
+    setIsCheckingIdentity(true);
+    void callFunction<undefined, { status: string; state?: string }>('refreshCleanerIdentityVerification')
+      .then(async result => {
+        if (!active) return;
+        setIdentityCheckState(result.state ?? null);
+        if (result.status === 'VERIFIED') await refreshProfile();
+      })
+      .catch(() => { if (active) setIdentityCheckState('UNAVAILABLE'); })
+      .finally(() => { if (active) setIsCheckingIdentity(false); });
+    return () => { active = false; };
+  }, [profile?.uid, profile?.verificationStatus, profile?.cleanerVerificationFeePaidAt, refreshProfile]);
 
   const startIdentityCheck = async () => {
     appAlert(
@@ -206,6 +226,7 @@ export default function RegisterCleanerScreen() {
       const session = await callFunction<{ consent: true; feeConsent: true; feeAmount: number }, { sessionUrl?: string; state?: string; recovery?: string }>(
         'startCleanerIdentityVerification', { consent: true, feeConsent: true, feeAmount: 1 }
       );
+      setIdentityCheckState(session.state ?? null);
       if (session.sessionUrl) {
         await WebBrowser.openBrowserAsync(session.sessionUrl);
         await refreshIdentityCheck();
@@ -424,20 +445,20 @@ export default function RegisterCleanerScreen() {
             </View>
             <View className="flex-1">
               <Text className="text-sm font-display font-black text-ink">
-                {isIdentityVerified ? 'Identity verified' : verificationStatus === 'REJECTED' ? 'Verification needs attention' : 'Identity verification'}
+                {isIdentityVerified ? 'Identity verified' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Verification needs attention' : verificationSubmitted ? 'Under review' : identityCheckState === 'IN_PROGRESS' ? 'Verification in progress' : identityCheckState === 'CHECKING' ? 'Checking verification' : 'Identity verification'}
               </Text>
               <Text className="font-sans text-xs text-ink/65 font-medium mt-0.5">
-                {isIdentityVerified ? 'Verified cleaners can accept jobs.' : verificationStatus === 'REJECTED' ? 'You cannot accept jobs yet. Contact support to correct details or appeal; a retry does not cost again.' : 'Cleaner registration requires $2.00: $1.00 for the identity check and $1.00 remaining as minimum commission credit, covering up to $10 of bookings.'}
+                {isIdentityVerified ? 'Verified cleaners can accept jobs.' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'You cannot accept jobs until verified. Contact support to correct details or appeal.' : verificationSubmitted ? 'Your submitted identity check is being reviewed. You can refresh its status.' : identityCheckState === 'IN_PROGRESS' || identityCheckState === 'NOT_STARTED' ? 'Your check is not submitted yet. Continue the existing verification session to finish.' : identityCheckState === 'CHECKING' ? 'Checking the status of your existing identity check.' : 'Cleaner registration requires $2.00: $1.00 for the identity check and $1.00 remaining as minimum commission credit, covering up to $10 of bookings.'}
               </Text>
             </View>
             {!isIdentityVerified && (
               <TouchableOpacity
-                onPress={verificationStatus === 'PENDING' ? launchIdentityCheck : startIdentityCheck}
+                onPress={verificationSubmitted ? refreshIdentityCheck : verificationNeedsHelp || verificationStatus === 'REJECTED' ? () => router.push('/help') : verificationStatus === 'PENDING' ? launchIdentityCheck : startIdentityCheck}
                 disabled={isCheckingIdentity}
                 className="bg-accent px-3 py-2 rounded-xl"
               >
                 {isCheckingIdentity ? <ActivityIndicator color="#fff" size="small" /> : (
-                  <Text className="text-white text-xs font-display font-black">{verificationStatus === 'PENDING' ? 'Continue' : 'Start'}</Text>
+                  <Text className="text-white text-xs font-display font-black">{verificationSubmitted ? 'Check status' : verificationNeedsHelp || verificationStatus === 'REJECTED' ? 'Contact support' : verificationStatus === 'PENDING' ? 'Continue verification' : 'Start'}</Text>
                 )}
               </TouchableOpacity>
             )}

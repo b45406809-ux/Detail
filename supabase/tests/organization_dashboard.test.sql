@@ -17,7 +17,7 @@ insert into public.users(id,email,displayName,role,accountType,photoURL,cleanerS
   ('11111111-0000-4000-8000-000000000003','org-cleaner-b@detail.invalid','Rudo','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000003/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
   ('11111111-0000-4000-8000-000000000004','org-cleaner-c@detail.invalid','Other','CLEANER','ORGANIZATION','detail-media/profile-photos/11111111-0000-4000-8000-000000000004/avatar.jpg',now(),'VERIFIED',true,true,'OFFLINE'),
   ('11111111-0000-4000-8000-000000000005','org-customer@detail.invalid','Customer','CUSTOMER','INDIVIDUAL','',null,'NOT_STARTED',false,false,'OFFLINE')
-on conflict(id) do nothing;
+on conflict(id) do update set email=excluded.email,displayName=excluded.displayName,role=excluded.role,accountType=excluded.accountType,photoURL=excluded.photoURL,cleanerSelfieAt=excluded.cleanerSelfieAt,verificationStatus=excluded.verificationStatus,cleanerAgreementAccepted=excluded.cleanerAgreementAccepted,cleanerOnboardingComplete=excluded.cleanerOnboardingComplete,status=excluded.status;
 select set_config('request.jwt.claim.role','',true);
 
 insert into public.organizations(id,ownerId,name,city,country) values
