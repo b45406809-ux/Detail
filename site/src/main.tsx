@@ -27,7 +27,7 @@ function Legal({type}:{type:'privacy'|'terms'}) { if(type==='privacy') return <P
 
 function App(){const [config,setConfig]=useState<BetaConfig>({bookingEnabled:false,waitlistEnabled:true,message:'Loading beta availability…',whatsapp:SUPPORT_WHATSAPP});const [cookie,setCookie]=useState(existingConsent());
  useEffect(()=>{loadBetaConfig().then(setConfig); if(existingConsent()==='yes')setAnalyticsConsent(true); const observer=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){track('section_view',{section:(e.target as HTMLElement).id});observer.unobserve(e.target)}}),{threshold:.35}); document.querySelectorAll('main section[id]').forEach(s=>observer.observe(s)); return()=>observer.disconnect()},[]);
- if(/^\/account-deletion(\.html|\/)?$/.test(location.pathname)) return <AccountDeletion/>;
+ if(/^\/(?:account-deletion|delete-account)(\.html|\/)?$/.test(location.pathname)) return <AccountDeletion/>;
  if(/^\/privacy(\.html|\/)?$/.test(location.pathname)) return <Legal type="privacy"/>; if(location.pathname==='/terms') return <Legal type="terms"/>;
  const cta=(label:string)=><a className="primary" href="#download" onClick={()=>track('cta_click',{label})}>{label}<ArrowRight size={18}/></a>;
  return <><a className="skip" href="#main">Skip to content</a><header><a className="logo" href="#top" aria-label="Detail: Cleaning Services home"><BrandMark/>Detail: Cleaning Services</a><nav aria-label="Primary"><a href="#how">How it works</a><a href="#services">Services</a><a href="#cleaners">For cleaners</a><a href="#faq">FAQs</a></nav><a className="nav-cta" href="#download">Download app</a></header>
