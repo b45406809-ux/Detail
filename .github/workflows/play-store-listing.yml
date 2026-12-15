@@ -20,6 +20,7 @@ permissions:
 
 jobs:
   play:
+    if: ${{ inputs.promote_version_code != 'stage-signed-2026121003' }}
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 15
@@ -33,3 +34,94 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/play-store-release.mjs
+
+  stage_exact_android:
+    if: ${{ github.ref == 'refs/heads/release/android-2026121003-stage-only' && inputs.promote_version_code == 'stage-signed-2026121003' && !inputs.status_only }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: detail-play-stage-2026121003
+      cancel-in-progress: false
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49409402024
+          name: detail-play-internal-283bc294bbe3cad4576f7348fdcf83dfd0688fe6-2026121003
+          path: signed-play-bundle
+      - name: Stage signed Android 2026121003 without review submission
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          node --input-type=module <<'PLAY_STAGE'
+          import { createHash, createSign } from 'node:crypto';
+          import { readdir, readFile, appendFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          const version = '2026121003';
+          const files = (await readdir('signed-play-bundle', { recursive: true, withFileTypes: true })).filter(f => f.isFile() && f.name.endsWith('.aab'));
+          if (files.length !== 1) throw new Error('Expected exactly one signed Android bundle');
+          const bundle = await readFile(join(files[0].parentPath, files[0].name));
+          const digest = createHash('sha256').update(bundle).digest('hex');
+          const creds = JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '{}');
+          if (!creds.client_email || !creds.private_key) throw new Error('Play credentials are unavailable');
+          const base64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+          const now = Math.floor(Date.now() / 1000);
+          const jwt = base64({ alg: 'RS256', typ: 'JWT' }) + '.' + base64({
+            iss: creds.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher',
+            aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 300,
+          });
+          const signature = createSign('RSA-SHA256').update(jwt).sign(creds.private_key).toString('base64url');
+          const login = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST', body: new URLSearchParams({
+              grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt + '.' + signature,
+            }),
+          });
+          if (!login.ok) throw new Error('Play authentication failed: HTTP ' + login.status);
+          const { access_token } = await login.json();
+          if (!access_token) throw new Error('No Play token returned');
+          const root = 'https://androidpublisher.googleapis.com';
+          const app = '/androidpublisher/v3/applications/zw.co.detailapp.mobile';
+          async function call(label, url, method, body, type = 'application/json') {
+            const headers = { authorization: 'Bearer ' + access_token };
+            if (body !== undefined) headers['content-type'] = type;
+            const response = await fetch(root + url, { method, headers, body, signal: AbortSignal.timeout(240_000) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(label + ': HTTP ' + response.status + ': ' + (data.error?.message || 'no error detail'));
+            return data;
+          }
+          const edit = await call('Open edit', app + '/edits', 'POST', '{}');
+          if (!edit.id) throw new Error('Play did not provide an edit ID');
+          const e = app + '/edits/' + encodeURIComponent(edit.id);
+          const track = await call('Read Production', e + '/tracks/production', 'GET');
+          const releases = track.releases ?? [];
+          if (releases.some(r => r.versionCodes?.map(String).includes(version))) {
+            await call('Discard read-only edit', e, 'DELETE');
+            throw new Error('Version already on Production; verify its review status without resubmitting');
+          }
+          if (releases.length !== 1 || releases[0].status !== 'completed' ||
+              releases[0].versionCodes?.map(String).join(',') !== '2026121002') {
+            await call('Discard read-only edit', e, 'DELETE');
+            throw new Error('Production no longer matches the approved previous release; no upload performed');
+          }
+          const existing = (await call('List app bundles', e + '/bundles', 'GET')).bundles?.find(b => String(b.versionCode) === version);
+          const uploaded = existing ?? await call('Upload exact signed bundle', '/upload' + e + '/bundles?uploadType=media', 'POST', bundle, 'application/octet-stream');
+          if (String(uploaded.versionCode) !== version || uploaded.sha256?.toLowerCase() !== digest)
+            throw new Error('Play bundle version or digest does not match the intended artifact; refusing to commit');
+          await call('Set Production release', e + '/tracks/production', 'PUT', JSON.stringify({
+            track: 'production', releases: [{ versionCodes: [version], status: 'completed',
+              releaseNotes: [{ language: 'en-US', text: 'This update improves cleaner verification and onboarding.' }] }],
+          }));
+          const staged = await call('Verify edit before commit', e + '/tracks/production', 'GET');
+          if (staged.track !== 'production' || staged.releases?.length !== 1 ||
+              staged.releases[0].versionCodes?.map(String).join(',') !== version) throw new Error('Production edit verification failed');
+          await call('Save without sending for review', e + ':commit?changesNotSentForReview=true&changesInReviewBehavior=ERROR_IF_IN_REVIEW', 'POST');
+          await appendFile(process.env.GITHUB_STEP_SUMMARY, 'Production edit saved: Android ' + version + '. Not sent for review.\n');
+          console.log('Production edit saved: ' + version + '. Not sent for review.');
+          PLAY_STAGE
