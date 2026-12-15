@@ -105,8 +105,16 @@ jobs:
         if: inputs.audit_signing_only != true
         working-directory: mobile
         run: npx --yes eas-cli@16.28.0 build --platform ios --profile production-github --local --non-interactive --output "$RUNNER_TEMP/detail.ipa"
+      - name: Preserve signed Free Credits iOS build
+        if: inputs.audit_signing_only != true && github.ref == 'refs/heads/release/free-credits-ios-build-only'
+        uses: actions/upload-artifact@v4
+        with:
+          name: detail-free-credits-ios-${{ github.run_id }}
+          path: ${{ runner.temp }}/detail.ipa
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload to App Store Connect
-        if: inputs.audit_signing_only != true
+        if: inputs.audit_signing_only != true && github.ref != 'refs/heads/release/free-credits-ios-build-only'
         env:
           ASC_API_KEY_P8: ${{ secrets.EXPO_ASC_API_KEY_P8 }}
         run: |
